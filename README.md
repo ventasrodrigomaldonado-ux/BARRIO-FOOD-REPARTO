@@ -1,45 +1,47 @@
 # Barrio Food Reparto
 
-Aplicación independiente para coordinar servicios de entrega entre restaurantes y repartidores.
+Módulo web de servicios de entrega integrado al ecosistema Barrio Food.
 
-## Tecnología
+**No es una aplicación independiente, no tiene APK y no incluye un panel administrativo separado.**
 
-- Vite
-- JavaScript ES modules
-- Supabase (integración pendiente de definir y asegurar)
-- Capacitor 8 para Android
+## Integración acordada
 
-## Espacios funcionales
+- **Barrio Food:** acceso para restaurantes y repartidores.
+- **Barrio Food Admin:** módulo Control de Repartos para supervisión, asignación de accesos y auditoría.
+- **Supabase de Barrio Food:** identidad, restaurantes, sucursales, repartidores, servicios y bitácora compartidos.
+
+## Funciones previstas
 
 ### Restaurante
-- Publicar un servicio de entrega.
-- Consultar servicios publicados y su estado.
-- Identificar al repartidor que aceptó.
-- Consultar entregas finalizadas.
+- Publicar un servicio con destino, zona, detalles y pago ofrecido.
+- Consultar solicitudes y estado de cada servicio.
+- Cancelar solicitudes que aún no han sido asignadas.
 
 ### Repartidor
+- Activar o pausar disponibilidad.
 - Consultar servicios disponibles.
-- Aceptar un servicio.
-- Consultar servicios asignados.
-- Marcar una entrega como finalizada.
+- Aceptar un servicio mediante operación atómica.
+- Confirmar la entrega.
 
-## Reglas de operación
+### Administración
+- Supervisar servicios, estados y pagos ofrecidos.
+- Consultar bitácora de cambios y responsables.
+- Vincular cuentas de usuario con restaurantes y sucursales.
+- Administrar perfiles de repartidores.
 
+## Reglas de seguridad
+
+- Aislamiento por restaurante y sucursal mediante RLS.
 - Un servicio solo puede ser aceptado por un repartidor.
-- La aceptación deberá resolverse mediante una operación atómica en PostgreSQL.
-- Cada restaurante solo podrá consultar y administrar sus propios servicios.
-- Los repartidores solo podrán consultar servicios disponibles y los que tengan asignados.
-- Los cambios de estado deberán quedar registrados.
+- Los cambios de estado se registran con responsable y fecha.
+- No se exponen claves privadas ni credenciales de servicio en el navegador.
+- La autorización se basa en usuarios autenticados y relaciones explícitas.
 
-## Estado de construcción
+## Estado
 
-La estructura inicial y la interfaz de navegación se preparan antes de conectar Supabase. No se incluyen credenciales ni se modifica ningún proyecto o base de datos existente.
+La estructura inicial del módulo se conserva en este repositorio como referencia de desarrollo. La integración funcional se realiza directamente en los repositorios de Barrio Food y Barrio Food Admin y en el proyecto Supabase compartido.
 
-## Variables de entorno
-
-Copia `.env.example` como `.env.local` y completa las variables únicamente cuando se haya definido la configuración segura de Supabase.
-
-## Comandos
+## Desarrollo local
 
 ```bash
 npm install
@@ -47,6 +49,4 @@ npm run dev
 npm run build
 ```
 
-## Android
-
-Capacitor está configurado con el identificador `mx.barriodigital.barriofoodreparto` y directorio web `dist`. La plataforma Android se agregará cuando la aplicación web y su integración estén listas.
+Este repositorio no genera ni distribuye una APK.
