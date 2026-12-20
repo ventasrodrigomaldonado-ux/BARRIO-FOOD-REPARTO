@@ -33,10 +33,20 @@ else notice('Notificaciones activadas en este dispositivo.');
 await PushNotifications.addListener('registrationError',error=>notice('Error al registrar notificaciones: '+(error?.error||'Firebase no está configurado.'),true));
 await PushNotifications.addListener('pushNotificationReceived',notification=>{
 notice(notification.title||'Tienes una nueva notificación.');
+const eventType=notification.data?.event_type;
+if(eventType==='service_published'&&S.role==='courier'){S.view='home';load();}
+else if(S.role==='restaurant'&&['proposal_sent','proposal_accepted','proposal_rejected'].includes(eventType)){S.view='services';load();}
+else if(S.role==='courier'&&['proposal_accepted','proposal_rejected','delivery_assigned','delivery_completed'].includes(eventType)){S.view='services';load();}
+const serviceId=notification.data?.service_id;
+if(serviceId&&S.chatServiceId===serviceId)openChat(serviceId);
 });
 await PushNotifications.addListener('pushNotificationActionPerformed',action=>{
-const serviceId=action.notification?.data?.service_id;
-if(serviceId){S.view=S.role==='restaurant'?'services':'services';load();}
+const data=action.notification?.data||{};
+const serviceId=data.service_id;
+if(data.event_type==='service_published'&&S.role==='courier'){S.view='home';load();return;}
+if(S.role==='restaurant'&&['proposal_sent','proposal_accepted','proposal_rejected'].includes(data.event_type)){S.view='services';load();return;}
+if(S.role==='courier'&&['proposal_accepted','proposal_rejected','delivery_assigned','delivery_completed'].includes(data.event_type)){S.view='services';load();return;}
+if(serviceId){S.view='services';load();if(data.event_type==='chat_message')openChat(serviceId);}
 });
 await PushNotifications.register();
 }catch(error){
