@@ -2,7 +2,7 @@ import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.89.0';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 const $=s=>document.querySelector(s), app=$('#app');
 const db=createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
-const S={session:null,role:'',member:null,courier:null,timer:null,proposalTimer:null,view:'home'};
+const S={session:null,role:'',member:null,courier:null,timer:null,proposalTimer:null,realtime:null,chatServiceId:null,view:'home'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mx=v=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:0}).format(Number(v||0));
 function notice(t,bad=false){const n=$('#notice');if(n){n.textContent=t;n.classList.toggle('bad',bad);}}
@@ -10,7 +10,37 @@ function login(){app.innerHTML=`<main class="login"><section class="login-card">
 const password=$('#login-password'),toggle=$('#toggle-password'),submit=$('#login-submit');
 toggle.onclick=()=>{const visible=password.type==='password';password.type=visible?'text':'password';toggle.setAttribute('aria-label',visible?'Ocultar contraseña':'Mostrar contraseña');toggle.setAttribute('aria-pressed',String(visible));};
 $('#login-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const email=String(f.get('email')||'').trim().toLowerCase();const passwordValue=String(f.get('password')||'');const error=$('#error');error.textContent='';submit.disabled=true;submit.textContent='Verificando…';try{const {data,error:authError}=await db.auth.signInWithPassword({email,password:passwordValue});if(authError)throw authError;await identify(data.session);}catch(x){error.textContent=x.message==='Invalid login credentials'?'Correo o contraseña no coinciden. Verifica el correo utilizado o restablece la contraseña.':x.message;}finally{if($('#login-submit')){submit.disabled=false;submit.textContent='Iniciar sesión';}}};}
-async function identify(session){S.session=session;const uid=session.user.id;const [m,c]=await Promise.all([db.from('bfd_restaurant_members').select('id,restaurant_id,branch_id,member_role,bfd_restaurants(name)').eq('user_id',uid).eq('is_active',true).limit(1),db.from('bfd_couriers').select('id,full_name,availability_status').eq('auth_user_id',uid).limit(1)]);if(m.error)throw m.error;if(c.error)throw c.error;S.member=m.data?.[0]||null;S.courier=c.data?.[0]||null;if(S.member)S.role='restaurant';else if(S.courier)S.role='courier';else throw Error('Tu cuenta no tiene un perfil autorizado. Solicita el alta a administración.');if(S.role==='courier'){const {error}=await db.rpc('bfd_courier_start_shift');if(error)throw error;clearInterval(S.timer);S.timer=setInterval(async()=>{const {error}=await db.rpc('bfd_courier_heartbeat');if(error){clearInterval(S.timer);notice('Conexión perdida. Cierra e inicia sesión nuevamente.',true);}},30000);}render();}
+async function identify(session){S.session=session;const uid=session.user.id;const [m,c]=await Promise.all([db.from('bfd_restaurant_members').select('id,restaurant_id,branch_id,member_role,bfd_restaurants(name)').eq('user_id',uid).eq('is_active',true).limit(1),db.from('bfd_couriers').select('id,full_name,availability_status').eq('auth_user_id',uid).limit(1)]);if(m.error)throw m.error;if(c.error)throw c.error;S.member=m.data?.[0]||null;S.courier=c.data?.[0]||null;if(S.member)S.role='restaurant';else if(S.courier)S.role='courier';else throw Error('Tu cuenta no tiene un perfil autorizado. Solicita el alta a administración.');if(S.role==='courier'){const {error}=await db.rpc('bfd_courier_start_shift');if(error)throw error;clearInterval(S.timer);S.timer=setInterval(async()=>{const {error}=await db.rpc('bfd_courier_heartbeat');if(error){clearInterval(S.timer);notice('Conexión perdida. Cierra e inicia sesión nuevamente.',true);}},30000);}connectRealtime();render();}
+function connectRealtime(){
+if(S.realtime)db.removeChannel(S.realtime);
+S.realtime=db.channel('bfd-reparto-'+S.session.user.id)
+.on('postgres_changes',{event:'*',schema:'public',table:'bfd_delivery_proposals'},payload=>{
+const row=payload.new||payload.old||{};
+if(S.role==='restaurant'&&S.member&&S.view==='services'){
+notice('Nueva actividad en las propuestas de tus servicios.');
+load();
+}else if(S.role==='courier'&&row.courier_user_id===S.session.user.id&&row.status&&row.status!=='pending'){
+notice(row.status==='accepted'?'¡El restaurante aceptó tu propuesta!':'El restaurante respondió a tu propuesta.');
+load();
+}
+})
+.on('postgres_changes',{event:'*',schema:'public',table:'bfd_delivery_services'},payload=>{
+const row=payload.new||payload.old||{};
+if(S.role==='restaurant'&&S.member&&row.restaurant_id===S.member.restaurant_id&&S.view==='services')load();
+if(S.role==='courier'&&row.courier_id===S.courier?.id&&row.status==='assigned'){
+notice('¡Tienes un servicio asignado!');
+if(S.view==='services')load();
+}
+if(S.role==='courier'&&row.status==='published'&&S.view==='home')board($('#board'));
+})
+.on('postgres_changes',{event:'INSERT',schema:'public',table:'bfd_delivery_messages'},payload=>{
+const row=payload.new||{};
+if(row.service_id===S.chatServiceId&&row.sender_user_id!==S.session.user.id)openChat(row.service_id);
+})
+.subscribe(status=>{
+if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')notice('Se perdió la conexión en vivo. Revisa tu conexión.',true);
+});
+}
 function frame(body){app.innerHTML=`<header class="top"><a class="brand"><img src="./icons/icon-192.png" alt=""><b>BARRIO FOOD <small>REPARTO</small></b></a><div>${esc(S.role==='restaurant'?S.member.bfd_restaurants?.name:S.courier.full_name)} <button id="logout" class="secondary">Salir</button></div></header><main class="page"><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>${S.role==='restaurant'?'Panel del restaurante':'Panel del repartidor'}</h1><p class="muted">${S.role==='restaurant'?'Publica servicios y elige la propuesta que más te convenga.':'Envía tu tiempo y tarifa. Tú decides qué servicio cotizar.'}</p><nav class="tabs"><button data-tab="home">Resumen</button><button data-tab="services">${S.role==='restaurant'?'Mis servicios':'Servicios disponibles'}</button><button data-tab="history">Historial</button></nav><section id="panel">${body}</section><div id="notice"></div></main>`;
 $('#logout').onclick=logout;document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.view=b.dataset.tab;load();});}
 function render(){frame('');load();}
@@ -25,6 +55,7 @@ async function history(p){let q=db.from('bfd_delivery_services').select('folio,d
 async function courierAssigned(p){const {data,error}=await db.from('bfd_delivery_services').select('id,folio,destination,zone,details,offered_amount,status,created_at').eq('courier_id',S.courier.id).in('status',['assigned','picked_up','in_transit']).order('created_at',{ascending:false});if(error){p.innerHTML='<p class="error">'+esc(error.message)+'</p>';return;}p.innerHTML=data?.length?data.map(s=>`<article class="card"><div class="row"><b>${esc(s.folio)}</b><span class="pill">${esc(s.status)}</span></div><h3>${esc(s.destination)}</h3><p>${esc(s.zone||'')} · ${mx(s.offered_amount)}</p><p>${esc(s.details||'')}</p><div class="row"><button class="secondary" data-chat="${esc(s.id)}">Abrir chat privado</button><button class="primary" data-finish="${esc(s.id)}">Confirmar entrega</button></div></article>`).join(''):'<div class="empty">No tienes entregas asignadas.</div>';p.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>openChat(b.dataset.chat));p.querySelectorAll('[data-finish]').forEach(b=>b.onclick=()=>finishDelivery(b.dataset.finish));}
 async function finishDelivery(id){if(!confirm('¿Confirmas que la entrega fue completada?'))return;const {error}=await db.rpc('bfd_complete_delivery',{p_service_id:id,p_notes:'Entrega confirmada desde Barrio Food Reparto'});if(error){notice(error.message,true);return;}notice('Entrega registrada.');load();}
 async function openChat(id){
+S.chatServiceId=id;
 const [{data,error},{data:identityData,error:identityError}]=await Promise.all([
 db.from('bfd_delivery_messages').select('id,sender_user_id,body,message_type,created_at').eq('service_id',id).order('created_at'),
 db.rpc('bfd_delivery_service_identity',{p_service_id:id})
@@ -55,6 +86,6 @@ if(error){notice(error.message,true);return;}
 await openChat(id);
 };
 }
-async function logout(){clearInterval(S.timer);if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;login();}
+async function logout(){clearInterval(S.timer);clearInterval(S.proposalTimer);if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.chatServiceId=null;if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;login();}
 async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session}}=await db.auth.getSession();if(session)await identify(session);else login();}
 boot().catch(e=>{login();$('#error').textContent=e.message;});
