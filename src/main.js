@@ -1,8 +1,10 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.89.0';
+import {Capacitor} from '@capacitor/core';
+import {PushNotifications} from '@capacitor/push-notifications';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 const $=s=>document.querySelector(s), app=$('#app');
 const db=createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
-const S={session:null,role:'',member:null,courier:null,timer:null,proposalTimer:null,realtime:null,chatServiceId:null,view:'home'};
+const S={session:null,role:'',member:null,courier:null,timer:null,proposalTimer:null,realtime:null,chatServiceId:null,pushToken:null,view:'home'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mx=v=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:0}).format(Number(v||0));
 function notice(t,bad=false){const n=$('#notice');if(n){n.textContent=t;n.classList.toggle('bad',bad);}}
@@ -10,17 +12,59 @@ function login(){app.innerHTML=`<main class="login"><section class="login-card">
 const password=$('#login-password'),toggle=$('#toggle-password'),submit=$('#login-submit');
 toggle.onclick=()=>{const visible=password.type==='password';password.type=visible?'text':'password';toggle.setAttribute('aria-label',visible?'Ocultar contraseña':'Mostrar contraseña');toggle.setAttribute('aria-pressed',String(visible));};
 $('#login-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const email=String(f.get('email')||'').trim().toLowerCase();const passwordValue=String(f.get('password')||'');const error=$('#error');error.textContent='';submit.disabled=true;submit.textContent='Verificando…';try{const {data,error:authError}=await db.auth.signInWithPassword({email,password:passwordValue});if(authError)throw authError;await identify(data.session);}catch(x){error.textContent=x.message==='Invalid login credentials'?'Correo o contraseña no coinciden. Verifica el correo utilizado o restablece la contraseña.':x.message;}finally{if($('#login-submit')){submit.disabled=false;submit.textContent='Iniciar sesión';}}};}
-async function identify(session){S.session=session;const uid=session.user.id;const [m,c]=await Promise.all([db.from('bfd_restaurant_members').select('id,restaurant_id,branch_id,member_role,bfd_restaurants(name)').eq('user_id',uid).eq('is_active',true).limit(1),db.from('bfd_couriers').select('id,full_name,availability_status').eq('auth_user_id',uid).limit(1)]);if(m.error)throw m.error;if(c.error)throw c.error;S.member=m.data?.[0]||null;S.courier=c.data?.[0]||null;if(S.member)S.role='restaurant';else if(S.courier)S.role='courier';else throw Error('Tu cuenta no tiene un perfil autorizado. Solicita el alta a administración.');if(S.role==='courier'){const {error}=await db.rpc('bfd_courier_start_shift');if(error)throw error;clearInterval(S.timer);S.timer=setInterval(async()=>{const {error}=await db.rpc('bfd_courier_heartbeat');if(error){clearInterval(S.timer);notice('Conexión perdida. Cierra e inicia sesión nuevamente.',true);}},30000);}connectRealtime();render();}
+async function identify(session){S.session=session;const uid=session.user.id;const [m,c]=await Promise.all([db.from('bfd_restaurant_members').select('id,restaurant_id,branch_id,member_role,bfd_restaurants(name)').eq('user_id',uid).eq('is_active',true).limit(1),db.from('bfd_couriers').select('id,full_name,availability_status').eq('auth_user_id',uid).limit(1)]);if(m.error)throw m.error;if(c.error)throw c.error;S.member=m.data?.[0]||null;S.courier=c.data?.[0]||null;if(S.member)S.role='restaurant';else if(S.courier)S.role='courier';else throw Error('Tu cuenta no tiene un perfil autorizado. Solicita el alta a administración.');if(S.role==='courier'){const {error}=await db.rpc('bfd_courier_start_shift');if(error)throw error;clearInterval(S.timer);S.timer=setInterval(async()=>{const {error}=await db.rpc('bfd_courier_heartbeat');if(error){clearInterval(S.timer);notice('Conexión perdida. Cierra e inicia sesión nuevamente.',true);}},30000);}await setupPush();connectRealtime();render();}
+async function setupPush(){
+if(!Capacitor.isNativePlatform()){
+if('Notification' in window&&Notification.permission==='default'){
+try{await Notification.requestPermission();}catch{}
+}
+return;
+}
+try{
+let permission=await PushNotifications.checkPermissions();
+if(permission.receive!=='granted')permission=await PushNotifications.requestPermissions();
+if(permission.receive!=='granted'){notice('Activa los permisos de notificación para recibir avisos.');return;}
+await PushNotifications.addListener('registration',async token=>{
+S.pushToken=token.value;
+const {error}=await db.rpc('bfd_register_notification_token',{p_token:token.value,p_platform:'android'});
+if(error)notice('No se pudo registrar el dispositivo para notificaciones: '+error.message,true);
+else notice('Notificaciones activadas en este dispositivo.');
+});
+await PushNotifications.addListener('registrationError',error=>notice('Error al registrar notificaciones: '+(error?.error||'Firebase no está configurado.'),true));
+await PushNotifications.addListener('pushNotificationReceived',notification=>{
+notice(notification.title||'Tienes una nueva notificación.');
+});
+await PushNotifications.addListener('pushNotificationActionPerformed',action=>{
+const serviceId=action.notification?.data?.service_id;
+if(serviceId){S.view=S.role==='restaurant'?'services':'services';load();}
+});
+await PushNotifications.register();
+}catch(error){
+notice('No se pudieron activar las notificaciones push. Falta completar la configuración de Firebase: '+(error?.message||''),true);
+}
+}
+async function sendPush(event_type,service_id=null,proposal_id=null){
+try{
+const {data,error}=await db.functions.invoke('bfd-send-push',{body:{event_type,service_id,proposal_id}});
+if(error)console.warn('Push dispatch:',error.message);
+else if(data?.error)console.warn('Push dispatch:',data.error);
+}catch(error){console.warn('Push dispatch:',error);}
+}
+function browserNotice(title,body){
+if(!Capacitor.isNativePlatform()&&'Notification' in window&&Notification.permission==='granted'){
+try{new Notification(title,{body,icon:'./icons/icon-192.png'});}catch{}
+}
+}
 function connectRealtime(){
 if(S.realtime)db.removeChannel(S.realtime);
 S.realtime=db.channel('bfd-reparto-'+S.session.user.id)
 .on('postgres_changes',{event:'*',schema:'public',table:'bfd_delivery_proposals'},payload=>{
 const row=payload.new||payload.old||{};
 if(S.role==='restaurant'&&S.member&&S.view==='services'){
-notice('Nueva actividad en las propuestas de tus servicios.');
+notice('Nueva actividad en las propuestas de tus servicios.');browserNotice('Nueva propuesta de repartidor','Revisa las propuestas de tu servicio.');
 load();
 }else if(S.role==='courier'&&row.courier_user_id===S.session.user.id&&row.status&&row.status!=='pending'){
-notice(row.status==='accepted'?'¡El restaurante aceptó tu propuesta!':'El restaurante respondió a tu propuesta.');
+notice(row.status==='accepted'?'¡El restaurante aceptó tu propuesta!':'El restaurante respondió a tu propuesta.');browserNotice('Actualización de propuesta',row.status==='accepted'?'Tu propuesta fue aceptada.':'El restaurante respondió a tu propuesta.');
 load();
 }
 })
@@ -28,7 +72,7 @@ load();
 const row=payload.new||payload.old||{};
 if(S.role==='restaurant'&&S.member&&row.restaurant_id===S.member.restaurant_id&&S.view==='services')load();
 if(S.role==='courier'&&row.courier_id===S.courier?.id&&row.status==='assigned'){
-notice('¡Tienes un servicio asignado!');
+notice('¡Tienes un servicio asignado!');browserNotice('Nuevo reparto asignado','Tienes un servicio nuevo.');
 if(S.view==='services')load();
 }
 if(S.role==='courier'&&row.status==='published'&&S.view==='home')board($('#board'));
@@ -45,15 +89,15 @@ function frame(body){app.innerHTML=`<header class="top"><a class="brand"><img sr
 $('#logout').onclick=logout;document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.view=b.dataset.tab;load();});}
 function render(){frame('');load();}
 async function load(){clearInterval(S.proposalTimer);S.proposalTimer=null;const p=$('#panel');p.innerHTML='<p class="muted">Cargando…</p>';if(S.view==='history'){await history(p);return;}if(S.role==='courier'&&S.view==='services'){await courierAssigned(p);return;}if(S.role==='restaurant'){if(S.view==='home')p.innerHTML=`<section class="panel"><h2>Publicar un servicio</h2><form id="publish" class="form"><label>Destino completo<input name="destination" required maxlength="240" placeholder="Calle, número, colonia y referencias"></label><label>Zona general visible<input name="zone" required maxlength="120" placeholder="Colonia o zona"></label><label>Pedido listo en minutos<input name="ready" type="number" min="0" max="240" value="10"></label><label>Pago sugerido MXN<input name="amount" type="number" min="1" step=".5" required></label><label class="wide">Indicaciones<textarea name="details" maxlength="1000"></textarea></label><button class="primary">Publicar solicitud</button></form></section><section class="panel"><h2>Propuestas recibidas</h2><p class="muted">Entra a Mis servicios para revisar y elegir propuestas.</p></section>`;else await restaurantServices(p);$('#publish')?.addEventListener('submit',publish);}else{if(S.view==='home')p.innerHTML='<section class="panel"><h2>Tu sesión está activa</h2><p class="muted">Mientras mantengas conexión, recibirás servicios nuevos. Si no puedes tomar uno, simplemente ignóralo.</p><button id="board-refresh" class="secondary">Actualizar servicios</button><div id="board"></div></section>';$('#board-refresh')?.addEventListener('click',()=>board($('#board')));await board(S.view==='home'?$('#board'):p);}}
-async function publish(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload={restaurant_id:S.member.restaurant_id,branch_id:S.member.branch_id,requested_by:S.session.user.id,destination:String(f.get('destination')).trim(),zone:String(f.get('zone')).trim(),details:String(f.get('details')||'').trim()||null,ready_in_minutes:Number(f.get('ready')||0),offered_amount:Number(f.get('amount')),status:'published'};const {error}=await db.from('bfd_delivery_services').insert(payload);if(error){notice(error.message,true);return;}notice('Solicitud publicada.');S.view='services';load();}
+async function publish(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload={restaurant_id:S.member.restaurant_id,branch_id:S.member.branch_id,requested_by:S.session.user.id,destination:String(f.get('destination')).trim(),zone:String(f.get('zone')).trim(),details:String(f.get('details')||'').trim()||null,ready_in_minutes:Number(f.get('ready')||0),offered_amount:Number(f.get('amount')),status:'published'};const {data,error}=await db.from('bfd_delivery_services').insert(payload).select('id').single();if(error){notice(error.message,true);return;}notice('Solicitud publicada.');if(data?.id)sendPush('service_published',data.id);S.view='services';load();}
 async function board(p){if(!p)return;const {data,error}=await db.rpc('bfd_courier_service_board');if(error){p.innerHTML='<p class="error">'+esc(error.message)+'</p>';return;}p.innerHTML=data?.length?data.map(s=>`<article class="card"><div class="restaurant-identity"><img src="${esc(s.restaurant_logo_url||'./icons/icon-192.png')}" alt="Logo de ${esc(s.restaurant_name||'restaurante')}" onerror="this.onerror=null;this.src='./icons/icon-192.png'"><div><b>${esc(s.restaurant_name||'Restaurante')}</b><small>${esc(s.folio)}</small></div><span class="pill">Nuevo</span></div><h3>${esc(s.zone||'Zona por confirmar')}</h3><p>Pago sugerido <b>${mx(s.offered_amount)}</b> · Pedido listo en <b>${s.ready_in_minutes} min</b></p><form class="proposal" data-id="${esc(s.service_id)}"><label>Tiempo para llegar (min)<input name="eta" type="number" min="1" max="240" value="20" required></label><label>Tu tarifa (MXN)<input name="amount" type="number" min="1" step=".5" value="${Number(s.offered_amount)||60}" required></label><label class="wide">Mensaje<input name="note" maxlength="300" placeholder="Puedo recogerlo cuando esté listo"></label><button class="primary">Enviar propuesta</button></form></article>`).join(''):'<div class="empty">No hay servicios nuevos por el momento.</div>';p.querySelectorAll('.proposal').forEach(f=>f.onsubmit=sendProposal);}
-async function sendProposal(e){e.preventDefault();const f=new FormData(e.currentTarget);const {error}=await db.rpc('bfd_submit_delivery_proposal',{p_service_id:e.currentTarget.dataset.id,p_eta_minutes:Number(f.get('eta')),p_proposed_amount:Number(f.get('amount')),p_note:String(f.get('note')||'')});if(error){notice(error.message,true);return;}notice('Propuesta enviada. Espera la respuesta del restaurante.');load();}
+async function sendProposal(e){e.preventDefault();const f=new FormData(e.currentTarget);const {error}=await db.rpc('bfd_submit_delivery_proposal',{p_service_id:e.currentTarget.dataset.id,p_eta_minutes:Number(f.get('eta')),p_proposed_amount:Number(f.get('amount')),p_note:String(f.get('note')||'')});if(error){notice(error.message,true);return;}const {data:proposal}=await db.from('bfd_delivery_proposals').select('id').eq('service_id',e.currentTarget.dataset.id).eq('courier_user_id',S.session.user.id).order('created_at',{ascending:false}).limit(1).maybeSingle();if(proposal?.id)sendPush('proposal_sent',e.currentTarget.dataset.id,proposal.id);notice('Propuesta enviada. Espera la respuesta del restaurante.');load();}
 async function restaurantServices(p){const {data,error}=await db.from('bfd_delivery_services').select('id,folio,destination,zone,details,offered_amount,ready_in_minutes,status,created_at').eq('restaurant_id',S.member.restaurant_id).order('created_at',{ascending:false});if(error){p.innerHTML='<p class="error">'+esc(error.message)+'</p>';return;}p.innerHTML=data?.length?data.map(s=>`<article class="card"><div class="row"><b>${esc(s.folio)}</b><span class="pill">${esc(s.status)}</span></div><h3>${esc(s.destination)}</h3><p class="muted">${esc(s.zone||'')} · ${mx(s.offered_amount)} · Listo en ${s.ready_in_minutes||0} min</p><div id="props-${esc(s.id)}">Cargando propuestas…</div>${s.status==="assigned"?'<button class="secondary" data-chat="'+esc(s.id)+'">Abrir chat privado</button>':""}</article>`).join(''):'<div class="empty">Todavía no publicas servicios.</div>';for(const s of data||[])await proposals(s.id);clearInterval(S.proposalTimer);S.proposalTimer=setInterval(()=>{for(const s of data||[])proposals(s.id);},5000);p.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>openChat(b.dataset.chat));}
 async function proposals(id){const h=$('#props-'+CSS.escape(id));const {data,error}=await db.from('bfd_delivery_proposals').select('id,courier_name,eta_minutes,proposed_amount,note,status').eq('service_id',id).order('created_at');if(error){h.textContent=error.message;return;}h.innerHTML=data?.length?'<h4>Propuestas</h4>'+data.map(x=>`<div class="row proposal-row"><span><b>${mx(x.proposed_amount)}</b><small>${esc(x.courier_name||'Repartidor')} · Llega en ${x.eta_minutes} min · ${esc(x.note||'')}</small></span><span>${esc(x.status)}</span>${x.status==='pending'?'<button class="primary small" data-choose="'+esc(x.id)+'">Elegir</button>':''}</div>`).join(''):'<p class="muted">Aún no hay propuestas.</p>';h.querySelectorAll('[data-choose]').forEach(b=>b.onclick=()=>choose(b.dataset.choose));}
-async function choose(id){if(!confirm('¿Asignar el servicio a este repartidor? Las demás propuestas se cerrarán.'))return;const {error}=await db.rpc('bfd_select_delivery_proposal',{p_proposal_id:id});if(error){notice(error.message,true);return;}notice('Servicio asignado.');load();}
+async function choose(id){if(!confirm('¿Asignar el servicio a este repartidor? Las demás propuestas se cerrarán.'))return;const {data:chosen}=await db.from('bfd_delivery_proposals').select('service_id').eq('id',id).maybeSingle();const {error}=await db.rpc('bfd_select_delivery_proposal',{p_proposal_id:id});if(error){notice(error.message,true);return;}notice('Servicio asignado.');if(chosen?.service_id)sendPush('proposal_accepted',chosen.service_id,id);load();}
 async function history(p){let q=db.from('bfd_delivery_services').select('folio,destination,zone,status,offered_amount,created_at').order('created_at',{ascending:false}).limit(50);q=S.role==='restaurant'?q.eq('restaurant_id',S.member.restaurant_id):q.eq('courier_id',S.courier.id);const {data,error}=await q;if(error){p.textContent=error.message;return;}p.innerHTML=data?.length?data.map(x=>`<article class="card"><b>${esc(x.folio)}</b><h3>${esc(x.destination||x.zone)}</h3><p>${esc(x.status)} · ${mx(x.offered_amount)}</p></article>`).join(''):'<div class="empty">Aún no hay movimientos en el historial.</div>';}
 async function courierAssigned(p){const {data,error}=await db.from('bfd_delivery_services').select('id,folio,destination,zone,details,offered_amount,status,created_at').eq('courier_id',S.courier.id).in('status',['assigned','picked_up','in_transit']).order('created_at',{ascending:false});if(error){p.innerHTML='<p class="error">'+esc(error.message)+'</p>';return;}p.innerHTML=data?.length?data.map(s=>`<article class="card"><div class="row"><b>${esc(s.folio)}</b><span class="pill">${esc(s.status)}</span></div><h3>${esc(s.destination)}</h3><p>${esc(s.zone||'')} · ${mx(s.offered_amount)}</p><p>${esc(s.details||'')}</p><div class="row"><button class="secondary" data-chat="${esc(s.id)}">Abrir chat privado</button><button class="primary" data-finish="${esc(s.id)}">Confirmar entrega</button></div></article>`).join(''):'<div class="empty">No tienes entregas asignadas.</div>';p.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>openChat(b.dataset.chat));p.querySelectorAll('[data-finish]').forEach(b=>b.onclick=()=>finishDelivery(b.dataset.finish));}
-async function finishDelivery(id){if(!confirm('¿Confirmas que la entrega fue completada?'))return;const {error}=await db.rpc('bfd_complete_delivery',{p_service_id:id,p_notes:'Entrega confirmada desde Barrio Food Reparto'});if(error){notice(error.message,true);return;}notice('Entrega registrada.');load();}
+async function finishDelivery(id){if(!confirm('¿Confirmas que la entrega fue completada?'))return;const {error}=await db.rpc('bfd_complete_delivery',{p_service_id:id,p_notes:'Entrega confirmada desde Barrio Food Reparto'});if(error){notice(error.message,true);return;}notice('Entrega registrada.');sendPush('delivery_completed',id);load();}
 async function openChat(id){
 S.chatServiceId=id;
 const [{data,error},{data:identityData,error:identityError}]=await Promise.all([
@@ -83,6 +127,7 @@ e.preventDefault();
 const body=new FormData(e.currentTarget).get('body');
 const {error}=await db.from('bfd_delivery_messages').insert({service_id:id,sender_user_id:S.session.user.id,body});
 if(error){notice(error.message,true);return;}
+sendPush('chat_message',id);
 await openChat(id);
 };
 }
