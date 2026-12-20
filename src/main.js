@@ -1,162 +1,26 @@
 import './style.css';
-
-const app = document.querySelector('#app');
-
-const state = {
-  role: 'restaurant',
-  view: 'overview',
-  services: []
-};
-
-const money = value => new Intl.NumberFormat('es-MX', {
-  style: 'currency',
-  currency: 'MXN',
-  maximumFractionDigits: 0
-}).format(value);
-
-function render() {
-  const restaurant = state.role === 'restaurant';
-  const nav = restaurant
-    ? [['overview', 'Resumen'], ['publish', 'Publicar servicio'], ['active', 'Servicios activos'], ['history', 'Historial']]
-    : [['overview', 'Resumen'], ['available', 'Disponibles'], ['assigned', 'Mis entregas'], ['history', 'Historial']];
-
-  app.innerHTML = `
-    <div class="shell">
-      <aside class="sidebar">
-        <a class="brand" href="#" aria-label="Barrio Food Reparto">
-          <span class="brand-mark">B</span>
-          <span><strong>BARRIO FOOD</strong><small>REPARTO</small></span>
-        </a>
-        <div class="workspace-label">ESPACIO DE TRABAJO</div>
-        <div class="role-switch" aria-label="Cambiar espacio">
-          <button class="${restaurant ? 'selected' : ''}" data-role="restaurant">Restaurante</button>
-          <button class="${!restaurant ? 'selected' : ''}" data-role="courier">Repartidor</button>
-        </div>
-        <nav class="navigation">
-          <span class="nav-caption">MENÚ PRINCIPAL</span>
-          ${nav.map(([id, label]) => `
-            <button class="nav-link ${state.view === id ? 'active' : ''}" data-view="${id}">
-              <span class="nav-dot"></span><span>${label}</span>
-            </button>
-          `).join('')}
-        </nav>
-        <div class="sidebar-bottom">
-          <div class="status-line"><span></span> Plataforma en preparación</div>
-          <small>Barrio Digital · Reparto</small>
-        </div>
-      </aside>
-      <main class="main">
-        <header class="topbar">
-          <div class="mobile-brand">BARRIO FOOD <span>/ REPARTO</span></div>
-          <div class="topbar-right"><span class="environment">VISTA DE DISEÑO</span><div class="avatar">${restaurant ? 'R' : 'D'}</div></div>
-        </header>
-        <section class="content">
-          ${renderView(restaurant)}
-        </section>
-      </main>
-    </div>
-  `;
-
-  app.querySelectorAll('[data-role]').forEach(button => button.addEventListener('click', () => {
-    state.role = button.dataset.role;
-    state.view = 'overview';
-    render();
-  }));
-
-  app.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => {
-    state.view = button.dataset.view;
-    render();
-  }));
-
-  const form = app.querySelector('#service-form');
-  if (form) form.addEventListener('submit', event => {
-    event.preventDefault();
-    const data = new FormData(form);
-    state.services.unshift({
-      id: Date.now(),
-      destination: data.get('destination'),
-      details: data.get('details'),
-      payment: Number(data.get('payment')),
-      status: 'Disponible'
-    });
-    state.view = 'active';
-    render();
-  });
-}
-
-function renderView(restaurant) {
-  if (state.view === 'publish' && restaurant) return publishView();
-  if (state.view === 'active' && restaurant) return serviceList('Servicios activos', 'Servicios que tu restaurante publicó.', state.services);
-  if (state.view === 'available' && !restaurant) return serviceList('Servicios disponibles', 'Oportunidades de entrega publicadas por restaurantes.', state.services.filter(item => item.status === 'Disponible'));
-  if (state.view === 'assigned' && !restaurant) return emptyView('Aún no tienes entregas asignadas', 'Cuando aceptes un servicio, aparecerá en esta sección.');
-  if (state.view === 'history') return emptyView('Tu historial aparecerá aquí', 'Las entregas finalizadas se conservarán para consulta.');
-  return overviewView(restaurant);
-}
-
-function overviewView(restaurant) {
-  const count = state.services.length;
-  return `
-    <div class="eyebrow">PANEL DE CONTROL</div>
-    <div class="page-heading">
-      <div><h1>${restaurant ? 'Panel del restaurante' : 'Panel del repartidor'}</h1>
-      <p>${restaurant ? 'Publica entregas y mantén el control de cada servicio.' : 'Encuentra servicios de entrega y organiza tus recorridos.'}</p></div>
-      ${restaurant ? '<button class="primary-button" data-view="publish">Publicar un servicio <span>＋</span></button>' : '<button class="primary-button" data-view="available">Ver servicios <span>→</span></button>'}
-    </div>
-    <div class="stats-grid">
-      <article class="stat-card"><span class="stat-label">${restaurant ? 'Servicios publicados' : 'Servicios disponibles'}</span><strong>${count}</strong><small>En esta sesión de diseño</small></article>
-      <article class="stat-card"><span class="stat-label">${restaurant ? 'En proceso' : 'Entregas asignadas'}</span><strong>0</strong><small>Sin actividad todavía</small></article>
-      <article class="stat-card"><span class="stat-label">Entregas completadas</span><strong>0</strong><small>Este periodo</small></article>
-    </div>
-    <div class="section-heading"><div><h2>${restaurant ? 'Actividad reciente' : 'Servicios recientes'}</h2><p>Consulta el movimiento más reciente de tu cuenta.</p></div><button class="text-button" data-view="${restaurant ? 'active' : 'available'}">Ver todos <span>→</span></button></div>
-    ${count ? serviceRows(state.services.slice(0, 4)) : emptyPanel(restaurant ? 'Todavía no hay servicios publicados' : 'No hay servicios disponibles por ahora', restaurant ? 'Cuando publiques una entrega, podrás darle seguimiento desde aquí.' : 'Los nuevos servicios aparecerán aquí para que puedas revisarlos y aceptarlos.')}
-    <div class="notice"><strong>Una operación sencilla y directa.</strong><span>El restaurante publica el servicio. Un repartidor lo acepta y, al completar la entrega, queda registrado en el historial.</span></div>
-  `;
-}
-
-function publishView() {
-  return `
-    <div class="eyebrow">RESTAURANTE / NUEVO SERVICIO</div>
-    <div class="page-heading"><div><h1>Publicar servicio</h1><p>Comparte los datos de la entrega para que un repartidor pueda tomarla.</p></div></div>
-    <form class="form-panel" id="service-form">
-      <div class="form-title"><h2>Datos de la entrega</h2><p>Completa la información principal del servicio.</p></div>
-      <label>Destino o zona de entrega<input name="destination" placeholder="Ej. Zona Centro, Tepic" required maxlength="120"></label>
-      <label>Detalles e indicaciones<textarea name="details" rows="4" placeholder="Referencia, pedido o indicaciones para el repartidor." maxlength="500"></textarea></label>
-      <label>Pago ofrecido al repartidor<div class="money-input"><span>$</span><input name="payment" type="number" min="1" step="1" placeholder="0" required></div></label>
-      <div class="form-actions"><span>Podrás revisar quién acepta el servicio.</span><button class="primary-button" type="submit">Publicar servicio <span>→</span></button></div>
-    </form>
-  `;
-}
-
-function serviceList(title, subtitle, items) {
-  return `
-    <div class="eyebrow">GESTIÓN DE ENTREGAS</div>
-    <div class="page-heading"><div><h1>${title}</h1><p>${subtitle}</p></div></div>
-    ${items.length ? serviceRows(items) : emptyPanel('No hay servicios para mostrar', 'Cuando existan servicios en esta sección, aparecerán aquí con sus datos y estado.')}
-  `;
-}
-
-function serviceRows(items) {
-  return `<div class="service-list">${items.map(item => `
-    <article class="service-row">
-      <div class="service-main"><span class="service-kicker">SERVICIO #${String(item.id).slice(-5)}</span><strong>${escapeHtml(item.destination)}</strong><small>${escapeHtml(item.details || 'Sin indicaciones adicionales')}</small></div>
-      <div class="service-payment"><small>Pago ofrecido</small><strong>${money(item.payment)}</strong></div>
-      <span class="service-status">${item.status}</span>
-    </article>
-  `).join('')}</div>`;
-}
-
-function emptyView(title, subtitle) {
-  return `<div class="eyebrow">GESTIÓN DE ENTREGAS</div><div class="page-heading"><div><h1>${title}</h1><p>${subtitle}</p></div></div>${emptyPanel(title, subtitle)}`;
-}
-
-function emptyPanel(title, subtitle) {
-  return `<div class="empty-panel"><div class="empty-symbol">—</div><strong>${title}</strong><p>${subtitle}</p></div>`;
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, character => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
-  })[character]);
-}
-
-render();
+import {createClient} from '@supabase/supabase-js';
+import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
+const $=s=>document.querySelector(s), app=$('#app');
+const db=createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
+const S={session:null,role:'',member:null,courier:null,timer:null,view:'home'};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mx=v=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:0}).format(Number(v||0));
+function notice(t,bad=false){const n=$('#notice');if(n){n.textContent=t;n.classList.toggle('bad',bad);}}
+function login(){app.innerHTML=`<main class="login"><section class="login-card"><img src="./icons/icon-512.png" alt="Barrio Food"><p class="eyebrow">PLATAFORMA DE ENTREGAS</p><h1>Barrio Food Reparto</h1><p>Acceso para restaurantes y repartidores.</p><form id="login-form"><label>Correo electrónico<input name="email" type="email" autocomplete="username" required></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label><button class="primary">Iniciar sesión</button><p id="error" class="error"></p></form></section></main>`;
+$('#login-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{const {data,error}=await db.auth.signInWithPassword({email:f.get('email'),password:f.get('password')});if(error)throw error;await identify(data.session);}catch(x){$('#error').textContent=x.message;}};}
+async function identify(session){S.session=session;const uid=session.user.id;const [m,c]=await Promise.all([db.from('bfd_restaurant_members').select('id,restaurant_id,branch_id,member_role,bfd_restaurants(name)').eq('user_id',uid).eq('is_active',true).limit(1),db.from('bfd_couriers').select('id,full_name,availability_status').eq('auth_user_id',uid).limit(1)]);if(m.error)throw m.error;if(c.error)throw c.error;S.member=m.data?.[0]||null;S.courier=c.data?.[0]||null;if(S.member)S.role='restaurant';else if(S.courier)S.role='courier';else throw Error('Tu cuenta no tiene un perfil autorizado. Solicita el alta a administración.');if(S.role==='courier'){const {error}=await db.rpc('bfd_courier_start_shift');if(error)throw error;clearInterval(S.timer);S.timer=setInterval(async()=>{const {error}=await db.rpc('bfd_courier_heartbeat');if(error){clearInterval(S.timer);notice('Conexión perdida. Cierra e inicia sesión nuevamente.',true);}},30000);}render();}
+function frame(body){app.innerHTML=`<header class="top"><a class="brand"><img src="./icons/icon-192.png" alt=""><b>BARRIO FOOD <small>REPARTO</small></b></a><div>${esc(S.role==='restaurant'?S.member.bfd_restaurants?.name:S.courier.full_name)} <button id="logout" class="secondary">Salir</button></div></header><main class="page"><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>${S.role==='restaurant'?'Panel del restaurante':'Panel del repartidor'}</h1><p class="muted">${S.role==='restaurant'?'Publica servicios y elige la propuesta que más te convenga.':'Envía tu tiempo y tarifa. Tú decides qué servicio cotizar.'}</p><nav class="tabs"><button data-tab="home">Resumen</button><button data-tab="services">${S.role==='restaurant'?'Mis servicios':'Servicios disponibles'}</button><button data-tab="history">Historial</button></nav><section id="panel">${body}</section><div id="notice"></div></main>`;
+$('#logout').onclick=logout;document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.view=b.dataset.tab;load();});}
+function render(){frame('');load();}
+async function load(){const p=$('#panel');p.innerHTML='<p class="muted">Cargando…</p>';if(S.view==='history'){await history(p);return;}if(S.role==='restaurant'){if(S.view==='home')p.innerHTML=`<section class="panel"><h2>Publicar un servicio</h2><form id="publish" class="form"><label>Destino completo<input name="destination" required maxlength="240" placeholder="Calle, número, colonia y referencias"></label><label>Zona general visible<input name="zone" required maxlength="120" placeholder="Colonia o zona"></label><label>Pedido listo en minutos<input name="ready" type="number" min="0" max="240" value="10"></label><label>Pago sugerido MXN<input name="amount" type="number" min="1" step=".5" required></label><label class="wide">Indicaciones<textarea name="details" maxlength="1000"></textarea></label><button class="primary">Publicar solicitud</button></form></section><section class="panel"><h2>Propuestas recibidas</h2><p class="muted">Entra a Mis servicios para revisar y elegir propuestas.</p></section>`;else await restaurantServices(p);$('#publish')?.addEventListener('submit',publish);}else{if(S.view==='home')p.innerHTML='<section class="panel"><h2>Tu sesión está activa</h2><p class="muted">Mientras mantengas conexión, recibirás servicios nuevos. Si no puedes tomar uno, simplemente ignóralo.</p><button id="board-refresh" class="secondary">Actualizar servicios</button><div id="board"></div></section>';$('#board-refresh')?.addEventListener('click',()=>board($('#board')));await board(S.view==='home'?$('#board'):p);}}
+async function publish(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload={restaurant_id:S.member.restaurant_id,branch_id:S.member.branch_id,requested_by:S.session.user.id,destination:String(f.get('destination')).trim(),zone:String(f.get('zone')).trim(),details:String(f.get('details')||'').trim()||null,ready_in_minutes:Number(f.get('ready')||0),offered_amount:Number(f.get('amount')),status:'published'};const {error}=await db.from('bfd_delivery_services').insert(payload);if(error){notice(error.message,true);return;}notice('Solicitud publicada.');S.view='services';load();}
+async function board(p){if(!p)return;const {data,error}=await db.rpc('bfd_courier_service_board');if(error){p.innerHTML='<p class="error">'+esc(error.message)+'</p>';return;}p.innerHTML=data?.length?data.map(s=>`<article class="card"><div class="row"><b>${esc(s.folio)}</b><span class="pill">Nuevo</span></div><h3>${esc(s.zone||'Zona por confirmar')}</h3><p>Pago sugerido <b>${mx(s.offered_amount)}</b> · Pedido listo en <b>${s.ready_in_minutes} min</b></p><form class="proposal" data-id="${esc(s.service_id)}"><label>Tiempo para llegar (min)<input name="eta" type="number" min="1" max="240" value="20" required></label><label>Tu tarifa (MXN)<input name="amount" type="number" min="1" step=".5" value="${Number(s.offered_amount)||60}" required></label><label class="wide">Mensaje<input name="note" maxlength="300" placeholder="Puedo recogerlo cuando esté listo"></label><button class="primary">Enviar propuesta</button></form></article>`).join(''):'<div class="empty">No hay servicios nuevos por el momento.</div>';p.querySelectorAll('.proposal').forEach(f=>f.onsubmit=sendProposal);}
+async function sendProposal(e){e.preventDefault();const f=new FormData(e.currentTarget);const {error}=await db.rpc('bfd_submit_delivery_proposal',{p_service_id:e.currentTarget.dataset.id,p_eta_minutes:Number(f.get('eta')),p_proposed_amount:Number(f.get('amount')),p_note:String(f.get('note')||'')});if(error){notice(error.message,true);return;}notice('Propuesta enviada. Espera la respuesta del restaurante.');load();}
+async function restaurantServices(p){const {data,error}=await db.from('bfd_delivery_services').select('id,folio,destination,zone,details,offered_amount,ready_in_minutes,status,created_at').eq('restaurant_id',S.member.restaurant_id).order('created_at',{ascending:false});if(error){p.innerHTML='<p class="error">'+esc(error.message)+'</p>';return;}p.innerHTML=data?.length?data.map(s=>`<article class="card"><div class="row"><b>${esc(s.folio)}</b><span class="pill">${esc(s.status)}</span></div><h3>${esc(s.destination)}</h3><p class="muted">${esc(s.zone||'')} · ${mx(s.offered_amount)} · Listo en ${s.ready_in_minutes||0} min</p><div id="props-${esc(s.id)}">Cargando propuestas…</div></article>`).join(''):'<div class="empty">Todavía no publicas servicios.</div>';for(const s of data||[])await proposals(s.id);}
+async function proposals(id){const h=$('#props-'+CSS.escape(id));const {data,error}=await db.from('bfd_delivery_proposals').select('id,eta_minutes,proposed_amount,note,status').eq('service_id',id).order('created_at');if(error){h.textContent=error.message;return;}h.innerHTML=data?.length?'<h4>Propuestas</h4>'+data.map(x=>`<div class="row proposal-row"><span><b>${mx(x.proposed_amount)}</b><small>Llega en ${x.eta_minutes} min · ${esc(x.note||'')}</small></span><span>${esc(x.status)}</span>${x.status==='pending'?'<button class="primary small" data-choose="'+esc(x.id)+'">Elegir</button>':''}</div>`).join(''):'<p class="muted">Aún no hay propuestas.</p>';h.querySelectorAll('[data-choose]').forEach(b=>b.onclick=()=>choose(b.dataset.choose));}
+async function choose(id){if(!confirm('¿Asignar el servicio a este repartidor? Las demás propuestas se cerrarán.'))return;const {error}=await db.rpc('bfd_select_delivery_proposal',{p_proposal_id:id});if(error){notice(error.message,true);return;}notice('Servicio asignado.');load();}
+async function history(p){let q=db.from('bfd_delivery_services').select('folio,destination,zone,status,offered_amount,created_at').order('created_at',{ascending:false}).limit(50);q=S.role==='restaurant'?q.eq('restaurant_id',S.member.restaurant_id):q.eq('courier_id',S.courier.id);const {data,error}=await q;if(error){p.textContent=error.message;return;}p.innerHTML=data?.length?data.map(x=>`<article class="card"><b>${esc(x.folio)}</b><h3>${esc(x.destination||x.zone)}</h3><p>${esc(x.status)} · ${mx(x.offered_amount)}</p></article>`).join(''):'<div class="empty">Aún no hay movimientos en el historial.</div>';}
+async function logout(){clearInterval(S.timer);if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;login();}
+async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session}}=await db.auth.getSession();if(session)await identify(session);else login();}
+boot().catch(e=>{login();$('#error').textContent=e.message;});
