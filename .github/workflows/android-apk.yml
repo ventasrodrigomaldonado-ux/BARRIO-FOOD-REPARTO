@@ -1,0 +1,40 @@
+name: Build Barrio Food Reparto APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: npm install
+      - name: Build web app
+        run: npm run build
+      - name: Prepare official icon source
+        run: mkdir -p assets && cp icons/icon-512.png assets/icon.png
+      - name: Generate Android project
+        run: npx cap add android
+      - name: Generate Android launcher and splash assets
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#174b37' --iconBackgroundColorDark '#174b37' --splashBackgroundColor '#174b37' --splashBackgroundColorDark '#174b37' --logoSplashScale 0.48
+      - name: Sync Capacitor
+        run: npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: barrio-food-reparto-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
