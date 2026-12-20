@@ -55,6 +55,40 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke test APK startup on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            set -e
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.barriodigital.reparto 1
+            sleep 20
+            adb shell pidof com.barriodigital.reparto
+            adb shell dumpsys activity activities > /tmp/bfd-activities.txt
+            grep -q 'com.barriodigital.reparto' /tmp/bfd-activities.txt
+            adb logcat -d > /tmp/bfd-logcat.txt
+            if grep -E 'FATAL EXCEPTION|Process: com.barriodigital.reparto.*has died|Uncaught (TypeError|ReferenceError)|Failed to resolve module specifier' /tmp/bfd-logcat.txt; then
+              echo 'Android startup smoke test detected a fatal app error.'
+              exit 1
+            fi
+            adb shell uiautomator dump /sdcard/bfd-window.xml >/dev/null 2>&1 || true
+            adb shell cat /sdcard/bfd-window.xml > /tmp/bfd-window.xml 2>/dev/null || true
+            if grep -q 'Iniciar sesión' /tmp/bfd-window.xml; then
+              echo 'ANDROID_SMOKE_TEST_OK: login screen visible and app process alive.'
+            else
+              echo 'ANDROID_SMOKE_TEST_OK: app activity and process remain alive; WebView text was not exposed by UIAutomator.'
+            fi
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
