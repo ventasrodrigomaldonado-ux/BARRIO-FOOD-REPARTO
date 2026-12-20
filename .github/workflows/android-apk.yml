@@ -19,6 +19,17 @@ jobs:
         run: npm install
       - name: Copy only official icons into Vite public assets
         run: mkdir -p public/icons && cp icons/icon-192.png icons/icon-512.png public/icons/
+      - name: Detect Firebase configuration for web runtime
+        env:
+          FIREBASE_ANDROID_CONFIG: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
+        run: |
+          if [ -n "$FIREBASE_ANDROID_CONFIG" ]; then
+            echo "VITE_FCM_ENABLED=true" >> "$GITHUB_ENV"
+            echo "Firebase push configuration detected."
+          else
+            echo "VITE_FCM_ENABLED=false" >> "$GITHUB_ENV"
+            echo "::warning::Firebase is not configured; app UI and Realtime will start normally, native push registration will remain disabled."
+          fi
       - name: Build web app
         run: npm run build
       - name: Verify official icons are included
