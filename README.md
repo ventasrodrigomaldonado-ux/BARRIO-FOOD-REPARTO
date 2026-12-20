@@ -1,52 +1,21 @@
 # Barrio Food Reparto
 
-Módulo web de servicios de entrega integrado al ecosistema Barrio Food.
+Aplicación móvil compartida para restaurantes y repartidores, conectada al proyecto Supabase de Barrio Food.
 
-**No es una aplicación independiente, no tiene APK y no incluye un panel administrativo separado.**
+## Funciones implementadas
+- Inicio de sesión Supabase y asignación automática del rol por perfil autorizado.
+- Publicación de servicios por restaurantes con destino, zona, indicaciones, tiempo de preparación y pago sugerido.
+- Tablero de oportunidades para repartidores sin revelar el domicilio completo antes de la asignación.
+- Propuestas de tiempo y tarifa; el restaurante selecciona una.
+- Asignación transaccional mediante RPC: un servicio no puede asignarse dos veces.
+- Presencia del repartidor con heartbeat, vencimiento por desconexión y cierre de turno.
+- Servicios asignados, confirmación de entrega, historial y chat privado por servicio.
 
-## Integración acordada
+## Android
+La acción Build Barrio Food Reparto APK compila un APK debug y lo publica como artifact de GitHub Actions. El flujo toma exclusivamente icons/icon-192.png e icons/icon-512.png como fuentes oficiales; los recursos Android derivados usan fondo verde de marca, sin añadir un marco blanco.
 
-- **Barrio Food:** acceso para restaurantes y repartidores.
-- **Barrio Food Admin:** módulo Control de Repartos para supervisión, asignación de accesos y auditoría.
-- **Supabase de Barrio Food:** identidad, restaurantes, sucursales, repartidores, servicios y bitácora compartidos.
+## Supabase
+Proyecto: ttytqbebxjvafjemetay. Se utiliza la publishable key del cliente; las operaciones sensibles se ejecutan mediante funciones SQL protegidas y RLS.
 
-## Funciones previstas
-
-### Restaurante
-- Publicar un servicio con destino, zona, detalles y pago ofrecido.
-- Consultar solicitudes y estado de cada servicio.
-- Cancelar solicitudes que aún no han sido asignadas.
-
-### Repartidor
-- Activar o pausar disponibilidad.
-- Consultar servicios disponibles.
-- Aceptar un servicio mediante operación atómica.
-- Confirmar la entrega.
-
-### Administración
-- Supervisar servicios, estados y pagos ofrecidos.
-- Consultar bitácora de cambios y responsables.
-- Vincular cuentas de usuario con restaurantes y sucursales.
-- Administrar perfiles de repartidores.
-
-## Reglas de seguridad
-
-- Aislamiento por restaurante y sucursal mediante RLS.
-- Un servicio solo puede ser aceptado por un repartidor.
-- Los cambios de estado se registran con responsable y fecha.
-- No se exponen claves privadas ni credenciales de servicio en el navegador.
-- La autorización se basa en usuarios autenticados y relaciones explícitas.
-
-## Estado
-
-La estructura inicial del módulo se conserva en este repositorio como referencia de desarrollo. La integración funcional se realiza directamente en los repositorios de Barrio Food y Barrio Food Admin y en el proyecto Supabase compartido.
-
-## Desarrollo local
-
-```bash
-npm install
-npm run dev
-npm run build
-```
-
-Este repositorio no genera ni distribuye una APK.
+## Pendiente antes de producción
+Las notificaciones push nativas con la app cerrada requieren terminar la configuración de Firebase Cloud Messaging y registrar las credenciales de la aplicación Android. También deben completarse las pruebas reales de roles, propuestas, chat, pérdida de red y permisos en dispositivos físicos. El APK debug no equivale a una publicación de producción firmada.
