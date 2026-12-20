@@ -131,6 +131,6 @@ sendPush('chat_message',id);
 await openChat(id);
 };
 }
-async function logout(){clearInterval(S.timer);clearInterval(S.proposalTimer);if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.chatServiceId=null;if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;login();}
+async function logout(){clearInterval(S.timer);clearInterval(S.proposalTimer);if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.chatServiceId=null;if(S.pushToken){await db.rpc('bfd_unregister_notification_token',{p_token:S.pushToken});S.pushToken=null;}if(Capacitor.isNativePlatform())await PushNotifications.removeAllListeners();if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;login();}
 async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session}}=await db.auth.getSession();if(session)await identify(session);else login();}
 boot().catch(e=>{login();$('#error').textContent=e.message;});
