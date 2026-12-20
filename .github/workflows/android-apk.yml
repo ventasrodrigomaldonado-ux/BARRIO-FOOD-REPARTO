@@ -35,8 +35,8 @@ jobs:
           fi
       - name: Build web app
         run: npm run build
-      - name: Verify official icons are included
-        run: test -s dist/icons/icon-192.png && test -s dist/icons/icon-512.png
+      - name: Verify bundled web app and official icons
+        run: test -s dist/index.html && test -s dist/icons/icon-192.png && test -s dist/icons/icon-512.png
       - name: Prepare official icon source
         run: mkdir -p assets && cp icons/icon-512.png assets/icon.png
       - name: Generate Android project
