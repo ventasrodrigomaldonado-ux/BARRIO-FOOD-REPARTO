@@ -46,9 +46,15 @@ notice('No se pudieron activar las notificaciones push. Falta completar la confi
 async function sendPush(event_type,service_id=null,proposal_id=null){
 try{
 const {data,error}=await db.functions.invoke('bfd-send-push',{body:{event_type,service_id,proposal_id}});
-if(error)console.warn('Push dispatch:',error.message);
-else if(data?.error)console.warn('Push dispatch:',data.error);
-}catch(error){console.warn('Push dispatch:',error);}
+if(error)throw error;
+if(data?.error)throw new Error(data.error);
+if(data?.failed>0)notice('Aviso: '+data.sent+' notificación(es) enviadas y '+data.failed+' fallidas.',true);
+return data;
+}catch(error){
+console.warn('Push dispatch:',error);
+notice('La operación quedó guardada, pero no se pudo enviar la notificación: '+(error?.message||'Error de conexión'),true);
+return null;
+}
 }
 function browserNotice(title,body){
 if(!Capacitor.isNativePlatform()&&'Notification' in window&&Notification.permission==='granted'){
@@ -60,28 +66,38 @@ if(S.realtime)db.removeChannel(S.realtime);
 S.realtime=db.channel('bfd-reparto-'+S.session.user.id)
 .on('postgres_changes',{event:'*',schema:'public',table:'bfd_delivery_proposals'},payload=>{
 const row=payload.new||payload.old||{};
-if(S.role==='restaurant'&&S.member&&S.view==='services'){
-notice('Nueva actividad en las propuestas de tus servicios.');browserNotice('Nueva propuesta de repartidor','Revisa las propuestas de tu servicio.');
-load();
+if(S.role==='restaurant'&&S.member){
+notice('Nueva actividad en las propuestas de tus servicios.');
+browserNotice('Nueva propuesta de repartidor','Revisa las propuestas de tu servicio.');
+if(S.view==='services')load();
 }else if(S.role==='courier'&&row.courier_user_id===S.session.user.id&&row.status&&row.status!=='pending'){
-notice(row.status==='accepted'?'¡El restaurante aceptó tu propuesta!':'El restaurante respondió a tu propuesta.');browserNotice('Actualización de propuesta',row.status==='accepted'?'Tu propuesta fue aceptada.':'El restaurante respondió a tu propuesta.');
-load();
+notice(row.status==='accepted'?'¡El restaurante aceptó tu propuesta!':'El restaurante respondió a tu propuesta.');
+browserNotice('Actualización de propuesta',row.status==='accepted'?'Tu propuesta fue aceptada.':'El restaurante respondió a tu propuesta.');
+if(S.view==='services'||S.view==='history')load();
 }
 })
 .on('postgres_changes',{event:'*',schema:'public',table:'bfd_delivery_services'},payload=>{
 const row=payload.new||payload.old||{};
-if(S.role==='restaurant'&&S.member&&row.restaurant_id===S.member.restaurant_id&&S.view==='services')load();
-if(S.role==='courier'&&row.courier_id===S.courier?.id&&row.status==='assigned'){
-notice('¡Tienes un servicio asignado!');browserNotice('Nuevo reparto asignado','Tienes un servicio nuevo.');
-if(S.view==='services')load();
+if(S.role==='restaurant'&&S.member&&row.restaurant_id===S.member.restaurant_id){
+if(S.view==='services'||S.view==='history')load();
 }
-if(S.role==='courier'&&row.status==='published'&&S.view==='home')board($('#board'));
+if(S.role==='courier'&&row.courier_id===S.courier?.id&&row.status==='assigned'){
+notice('¡Tienes un servicio asignado!');
+browserNotice('Nuevo reparto asignado','Tienes un servicio nuevo.');
+if(S.view==='services'||S.view==='history')load();
+}
+if(S.role==='courier'&&row.status==='published'&&(S.view==='home'||S.view==='services'))board(S.view==='home'?$('#board'):$('#panel'));
 })
 .on('postgres_changes',{event:'INSERT',schema:'public',table:'bfd_delivery_messages'},payload=>{
 const row=payload.new||{};
-if(row.service_id===S.chatServiceId&&row.sender_user_id!==S.session.user.id){browserNotice('Nuevo mensaje de reparto','Tienes un mensaje nuevo.');openChat(row.service_id);}
+if(row.sender_user_id!==S.session.user.id&&(S.role==='restaurant'||S.role==='courier')){
+notice('Nuevo mensaje en el servicio.');
+browserNotice('Nuevo mensaje de reparto','Tienes un mensaje nuevo.');
+if(row.service_id===S.chatServiceId)openChat(row.service_id);
+}
 })
 .subscribe(status=>{
+if(status==='SUBSCRIBED')notice('Conexión en vivo activa.');
 if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')notice('Se perdió la conexión en vivo. Revisa tu conexión.',true);
 });
 }
@@ -157,5 +173,7 @@ await openChat(id);
 };
 }
 async function logout(){clearInterval(S.timer);clearInterval(S.proposalTimer);if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.chatServiceId=null;if(S.pushToken){await db.rpc('bfd_unregister_notification_token',{p_token:S.pushToken});S.pushToken=null;}if(Capacitor.isNativePlatform())await PushNotifications.removeAllListeners();if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;login();}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.session){if(S.role==='courier')db.rpc('bfd_courier_heartbeat').then(({error})=>{if(error)notice('Se perdió la conexión del turno. Vuelve a iniciar sesión.',true);});load();}});
+window.addEventListener('online',()=>{if(S.session){connectRealtime();load();}});
 async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session}}=await db.auth.getSession();if(session)await identify(session);else login();}
 boot().catch(e=>{login();$('#error').textContent=e.message;});
