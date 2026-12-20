@@ -1,4 +1,4 @@
-import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.89.0';
+import {createClient} from '@supabase/supabase-js';
 import {Capacitor} from '@capacitor/core';
 import {PushNotifications} from '@capacitor/push-notifications';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
