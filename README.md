@@ -19,3 +19,5 @@ Proyecto ttytqbebxjvafjemetay. Se utiliza la publishable key del cliente; las op
 
 ## Pendiente antes de producción
 Las notificaciones push nativas con la aplicación cerrada requieren configurar Firebase Cloud Messaging y registrar la aplicación Android en Firebase. También faltan pruebas reales de roles, propuestas, chat, desconexión y permisos en dispositivos físicos. El APK debug no es todavía una versión de producción firmada.
+
+Build workflow validation: setup-node runs without npm cache so a package lock is not required.
