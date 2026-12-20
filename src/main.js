@@ -5,6 +5,7 @@ import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 const $=s=>document.querySelector(s), app=$('#app');
 const db=createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const FCM_ENABLED=import.meta.env.VITE_FCM_ENABLED==='true';
+// Keep the first screen and Realtime available before optional native push registration.
 const S={session:null,role:'',member:null,courier:null,timer:null,proposalTimer:null,realtime:null,chatServiceId:null,pushToken:null,view:'home'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mx=v=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:0}).format(Number(v||0));
