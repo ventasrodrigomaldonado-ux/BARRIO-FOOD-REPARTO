@@ -1,0 +1,9 @@
+{
+  "appId": "com.barriodigital.reparto",
+  "appName": "Barrio Food Reparto",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  }
+}
