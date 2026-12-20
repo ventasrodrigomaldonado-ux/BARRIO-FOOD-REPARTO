@@ -1,1 +1,21 @@
-{"name":"barrio-food-reparto","private":true,"version":"1.2.0","type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"vite build"},"dependencies":{"@capacitor/android":"^7.4.3","@capacitor/core":"^7.4.3","@supabase/supabase-js":"2.89.0"},"devDependencies":{"@capacitor/assets":"^3.0.5","@capacitor/cli":"^7.4.3","vite":"6.4.1"}}
+{
+  "name": "barrio-food-reparto",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "@supabase/supabase-js": "2.89.0",
+    "@capacitor/push-notifications": "^7.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.4.3",
+    "vite": "6.4.1"
+  }
+}
