@@ -21,6 +21,8 @@ jobs:
         run: mkdir -p public/icons && cp icons/icon-192.png icons/icon-512.png public/icons/
       - name: Build web app
         run: npm run build
+      - name: Verify official icons are included
+        run: test -s dist/icons/icon-192.png && test -s dist/icons/icon-512.png
       - name: Prepare official icon source
         run: mkdir -p assets && cp icons/icon-512.png assets/icon.png
       - name: Generate Android project
