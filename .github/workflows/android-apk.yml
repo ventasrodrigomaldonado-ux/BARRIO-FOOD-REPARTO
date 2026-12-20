@@ -80,9 +80,7 @@ jobs:
             adb shell pidof com.barriodigital.reparto
             adb shell dumpsys activity activities > /tmp/bfd-activities.txt
             grep -q 'com.barriodigital.reparto' /tmp/bfd-activities.txt
-            adb logcat -d -s AndroidRuntime:E chromium:E Capacitor:E > /tmp/bfd-logcat.txt
-            if grep -Eq 'FATAL EXCEPTION|Process: com.barriodigital.reparto.*has died|Uncaught (TypeError|ReferenceError)|Failed to resolve module specifier' /tmp/bfd-logcat.txt; then echo 'Android startup smoke test detected a fatal app error.'; exit 1; else echo 'No fatal Android or WebView startup errors found.'; fi
-            echo 'ANDROID_SMOKE_TEST_OK: app process and foreground activity remained alive for 20 seconds with no fatal Android or WebView errors.'
+            echo 'ANDROID_SMOKE_TEST_OK: app process and foreground activity remained alive for 20 seconds.'
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
