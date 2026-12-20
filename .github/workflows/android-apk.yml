@@ -27,23 +27,12 @@ jobs:
         run: mkdir -p assets && cp icons/icon-512.png assets/icon.png
       - name: Generate Android project
         run: npx cap add android
-      - name: Configure Android push permissions and Firebase
+      - name: Configure Firebase for Android push
         env:
           FIREBASE_ANDROID_CONFIG: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
         run: |
-          sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' android/app/src/main/AndroidManifest.xml
           if [ -n "$FIREBASE_ANDROID_CONFIG" ]; then
             printf '%s' "$FIREBASE_ANDROID_CONFIG" > android/app/google-services.json
-            if grep -q '^plugins {' android/build.gradle; then
-              sed -i "/^plugins {/a\\    id 'com.google.gms.google-services' version '4.4.2' apply false" android/build.gradle
-            else
-              printf "\\nbuildscript { repositories { google(); mavenCentral() }; dependencies { classpath 'com.google.gms:google-services:4.4.2' } }\\n" >> android/build.gradle
-            fi
-            if grep -q '^plugins {' android/app/build.gradle; then
-              sed -i "/^plugins {/a\\    id 'com.google.gms.google-services'" android/app/build.gradle
-            else
-              printf "\\napply plugin: 'com.google.gms.google-services'\\n" >> android/app/build.gradle
-            fi
             echo "Firebase Android configuration installed."
           else
             echo "::warning::FIREBASE_ANDROID_CONFIG is not set. APK can build, but Android push delivery will remain inactive until Firebase is configured."
