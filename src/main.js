@@ -138,6 +138,7 @@ document.querySelectorAll('.side-links [data-tab]').forEach(button=>button.class
 }
 function render(){frame('');load();}
 async function load(){
+syncNavigation();
 clearInterval(S.proposalTimer);S.proposalTimer=null;
 const p=$('#panel');if(!p)return;p.innerHTML='<p class="muted">Cargando…</p>';
 if(S.view==='history'){await history(p);return;}
