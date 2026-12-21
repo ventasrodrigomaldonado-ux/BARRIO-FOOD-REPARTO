@@ -1,13 +1,20 @@
 import {createClient} from '@supabase/supabase-js';
 import {Capacitor} from '@capacitor/core';
+import {App as NativeApp} from '@capacitor/app';
+import {Preferences} from '@capacitor/preferences';
 import {PushNotifications} from '@capacitor/push-notifications';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 const $=s=>document.querySelector(s), app=$('#app');
-const db=createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
+const nativeAuthStorage={
+ async getItem(key){const {value}=await Preferences.get({key});return value;},
+ async setItem(key,value){await Preferences.set({key,value});},
+ async removeItem(key){await Preferences.remove({key});}
+};
+const db=createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,...(Capacitor.isNativePlatform()?{storage:nativeAuthStorage}:{})}});
 const FCM_ENABLED=import.meta.env.VITE_FCM_ENABLED==='true';
 const COURIER_EMAIL_REDIRECT='https://ventasrodrigomaldonado-ux.github.io/BARRIO-FOOD-REPARTO/';
 // Keep the first screen and Realtime available before optional native push registration.
-const S={session:null,role:'',member:null,courier:null,timer:null,proposalTimer:null,realtime:null,chatServiceId:null,pushToken:null,view:'home'};
+const S={session:null,role:'',member:null,courier:null,timer:null,proposalTimer:null,realtime:null,chatServiceId:null,chatReturnView:null,pushToken:null,view:'home'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mx=v=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:0}).format(Number(v||0));
 function notice(t,bad=false){const n=$('#notice');if(n){n.textContent=t;n.classList.toggle('bad',bad);}}
@@ -67,17 +74,23 @@ notice('No se pudieron activar las notificaciones push. Falta completar la confi
 }
 }
 async function sendPush(event_type,service_id=null,proposal_id=null){
+for(let attempt=0;attempt<3;attempt++){
 try{
 const {data,error}=await db.functions.invoke('bfd-send-push',{body:{event_type,service_id,proposal_id}});
 if(error)throw error;
 if(data?.error)throw new Error(data.error);
 if(data?.failed>0)notice('Aviso: '+data.sent+' notificación(es) enviadas y '+data.failed+' fallidas.',true);
+if(data?.sent===0&&data?.reason==='No hay destinatarios activos')notice('Servicio publicado. No hay repartidores disponibles en este momento.');
 return data;
 }catch(error){
+const retryable=error?.name==='FunctionsFetchError'||/Failed to send a request to the Edge Function/i.test(error?.message||'');
+if(retryable&&attempt<2){await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)));continue;}
 console.warn('Push dispatch:',error);
-notice('La operación quedó guardada, pero no se pudo enviar la notificación: '+(error?.message||'Error de conexión'),true);
+notice('La operación quedó guardada, pero el servicio de notificaciones no respondió: '+(error?.message||'Error de conexión'),true);
 return null;
 }
+}
+return null;
 }
 function browserNotice(title,body){
 if(!Capacitor.isNativePlatform()&&'Notification' in window&&Notification.permission==='granted'){
@@ -131,7 +144,7 @@ const restaurantBranches=S.member?.bfd_restaurants?.bfd_branches||[];
 const publicMenuUrl=restaurantBranches.find(branch=>branch.is_main&&branch.is_active&&branch.public_menu_url)?.public_menu_url||restaurantBranches.find(branch=>branch.is_active&&branch.public_menu_url)?.public_menu_url||'';
 const sidebar=restaurant?`<aside class="restaurant-sidebar"><a class="sidebar-brand" href="${esc(publicMenuUrl||'#menu-publico-no-configurado')}" ${publicMenuUrl?'target="_blank" rel="noopener"':'aria-disabled="true"'}><img src="./icons/icon-512.png" alt="Barrio Food"><span>BARRIO FOOD<small>REPARTO · RESTAURANTE</small></span></a><nav class="side-links">${publicMenuUrl?`<a class="side-link" href="${esc(publicMenuUrl)}" target="_blank" rel="noopener"><span>⌂</span><b>Menú Público</b></a>`:'<button class="side-link" type="button" data-menu-missing><span>⌂</span><b>Menú Público</b></button>'}<button class="side-link" data-tab="couriers"><span>♙</span><b>Repartidores registrados</b></button></nav><div class="sidebar-foot">Tu negocio más cerca de tu comunidad.</div></aside>`:'';
 const actions=restaurant?'<nav class="action-tabs"><button class="'+active('home')+'" data-tab="home"><span>＋</span>Nuevo servicio</button><button class="'+active('services')+'" data-tab="services"><span>✓</span>Aceptar repartidor</button><button class="'+active('chats')+'" data-tab="chats"><span>▤</span>Chats</button><button class="'+active('ratings')+'" data-tab="ratings"><span>★</span>Calificar repartidor</button><button class="'+active('clock')+'" data-tab="clock"><span>◷</span>Fecha y hora</button></nav>':'<nav class="tabs"><button data-tab="home">Resumen</button><button data-tab="services">Servicios disponibles</button><button data-tab="history">Historial</button></nav>';
-app.innerHTML=`<div class="${restaurant?'restaurant-shell':''}">${sidebar}<div class="app-main"><header class="top"><a class="brand"><img src="./icons/icon-192.png" alt=""><b>BARRIO FOOD <small>REPARTO</small></b></a><div class="top-user"><span class="online-dot"></span><span>${esc(restaurant?S.member.bfd_restaurants?.name:S.courier.full_name)}</span><button id="logout" class="secondary">Salir</button></div></header><main class="page"><div class="page-heading"><div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>${restaurant?'BARRIO REPARTO – RESTAURANTE':'Panel del repartidor'}</h1><p class="muted">${restaurant?'Gestiona tus entregas, repartidores y conversaciones desde un solo lugar.':'Envía tu tiempo y tarifa. Tú decides qué servicio cotizar.'}</p></div><div class="live-clock" id="header-clock"></div></div>${actions}<section id="panel">${body}</section><div id="notice"></div></main></div></div>`;
+app.innerHTML=`<div class="${restaurant?'restaurant-shell':''}">${sidebar}<div class="app-main"><header class="top"><a class="brand"><img src="./icons/icon-192.png" alt=""><b>BARRIO FOOD <small>REPARTO</small></b></a><div class="top-user"><span class="online-dot"></span><span>${esc(restaurant?S.member.bfd_restaurants?.name:S.courier.full_name)}</span><button id="logout" class="secondary">Cerrar sesión</button></div></header><main class="page"><div class="page-heading"><div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>${restaurant?'BARRIO REPARTO – RESTAURANTE':'Panel del repartidor'}</h1><p class="muted">${restaurant?'Gestiona tus entregas, repartidores y conversaciones desde un solo lugar.':'Envía tu tiempo y tarifa. Tú decides qué servicio cotizar.'}</p></div><div class="live-clock" id="header-clock"></div></div>${actions}<section id="panel">${body}</section><div id="notice"></div></main></div></div>`;
 $('#logout').onclick=logout;
 document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{S.view=button.dataset.tab;syncNavigation();load();});
 $('#panel')?.addEventListener('click',event=>{if(event.target.closest('[data-menu-missing]'))notice('El menú público de este restaurante todavía no tiene una dirección configurada.',true);});
@@ -216,6 +229,7 @@ async function history(p){let q=db.from('bfd_delivery_services').select('folio,d
 async function courierAssigned(p){const {data,error}=await db.from('bfd_delivery_services').select('id,folio,destination,zone,details,offered_amount,status,created_at').eq('courier_id',S.courier.id).in('status',['assigned','picked_up','in_transit']).order('created_at',{ascending:false});if(error){p.innerHTML='<p class="error">'+esc(error.message)+'</p>';return;}p.innerHTML=data?.length?data.map(s=>`<article class="card"><div class="row"><b>${esc(s.folio)}</b><span class="pill">${esc(s.status)}</span></div><h3>${esc(s.destination)}</h3><p>${esc(s.zone||'')} · ${mx(s.offered_amount)}</p><p>${esc(s.details||'')}</p><div class="row"><button class="secondary" data-chat="${esc(s.id)}">Abrir chat privado</button><button class="primary" data-finish="${esc(s.id)}">Confirmar entrega</button></div></article>`).join(''):'<div class="empty">No tienes entregas asignadas.</div>';p.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>openChat(b.dataset.chat));p.querySelectorAll('[data-finish]').forEach(b=>b.onclick=()=>finishDelivery(b.dataset.finish));}
 async function finishDelivery(id){if(!confirm('¿Confirmas que la entrega fue completada?'))return;const {error}=await db.rpc('bfd_complete_delivery',{p_service_id:id,p_notes:'Entrega confirmada desde Barrio Food Reparto'});if(error){notice(error.message,true);return;}notice('Entrega registrada.');sendPush('delivery_completed',id);load();}
 async function openChat(id){
+if(S.chatServiceId!==id)S.chatReturnView=S.view;
 S.chatServiceId=id;
 const [{data,error},{data:identityData,error:identityError},{data:courierData,error:courierError}]=await Promise.all([
 db.from('bfd_delivery_messages').select('id,sender_user_id,body,message_type,created_at').eq('service_id',id).order('created_at'),
@@ -240,7 +254,7 @@ return `<div class="chat-line ${restaurantMessage?'restaurant-line':''}">${resta
 }).join('')}</div>
 <form id="chat-form" class="chat-form"><input name="body" maxlength="2000" placeholder="Escribe un mensaje…" required><button class="primary">Enviar</button></form>
 </section>`;
-$('#back-chat').onclick=load;
+$('#back-chat').onclick=()=>{S.chatServiceId=null;S.view=S.chatReturnView||'services';S.chatReturnView=null;load();};
 $('#chat-form').onsubmit=async e=>{
 e.preventDefault();
 const body=new FormData(e.currentTarget).get('body');
@@ -250,8 +264,15 @@ sendPush('chat_message',id);
 await openChat(id);
 };
 }
-async function logout(){clearInterval(S.timer);clearInterval(S.proposalTimer);if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.chatServiceId=null;if(S.pushToken){await db.rpc('bfd_unregister_notification_token',{p_token:S.pushToken});S.pushToken=null;}if(Capacitor.isNativePlatform()&&FCM_ENABLED)await PushNotifications.removeAllListeners();if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;login();}
+async function logout(){clearInterval(S.timer);clearInterval(S.proposalTimer);if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.chatServiceId=null;S.chatReturnView=null;if(S.pushToken){await db.rpc('bfd_unregister_notification_token',{p_token:S.pushToken});S.pushToken=null;}if(Capacitor.isNativePlatform()&&FCM_ENABLED)await PushNotifications.removeAllListeners();if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;S.role='';S.member=null;S.courier=null;login();}
+function handleAndroidBack(){
+if(!S.session){void NativeApp.minimizeApp();return;}
+if(S.chatServiceId){S.chatServiceId=null;S.view=S.chatReturnView||'services';S.chatReturnView=null;void load();return;}
+if(S.view!=='home'){S.view='home';void load();return;}
+void NativeApp.minimizeApp();
+}
+if(Capacitor.isNativePlatform())NativeApp.addListener('backButton',handleAndroidBack).catch(error=>console.warn('Android back handler:',error));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.session){if(S.role==='courier')db.rpc('bfd_courier_heartbeat').then(({error})=>{if(error)notice('Se perdió la conexión del turno. Vuelve a iniciar sesión.',true);});load();}});
 window.addEventListener('online',()=>{if(S.session){connectRealtime();load();}});
-async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session}}=await db.auth.getSession();if(!session){login();return;}const {data:{user},error}=await db.auth.getUser();if(error||!user){await db.auth.signOut();login();return;}await identify(session);}
+async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session},error}=await db.auth.getSession();if(error)throw error;if(!session){login();return;}await identify(session);}
 boot().catch(e=>{login();$('#error').textContent=e.message;});
