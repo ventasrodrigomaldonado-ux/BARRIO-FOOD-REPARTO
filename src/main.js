@@ -14,7 +14,7 @@ const db=createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,
 const FCM_ENABLED=import.meta.env.VITE_FCM_ENABLED==='true';
 const COURIER_EMAIL_REDIRECT='https://ventasrodrigomaldonado-ux.github.io/BARRIO-FOOD-REPARTO/';
 // Keep the first screen and Realtime available before optional native push registration.
-const S={session:null,role:'',member:null,courier:null,timer:null,boardTimer:null,proposalTimer:null,realtime:null,chatServiceId:null,chatReturnView:null,pushToken:null,view:'home'};
+const S={session:null,role:'',member:null,courier:null,timer:null,boardTimer:null,proposalTimer:null,realtime:null,realtimeStatus:'',realtimeRetryTimer:null,realtimeAttempts:0,chatServiceId:null,chatReturnView:null,chatLogo:'',pushToken:null,view:'home'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mx=v=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:0}).format(Number(v||0));
 function notice(t,bad=false){const n=$('#notice');if(n){n.textContent=t;n.classList.toggle('bad',bad);}}
@@ -42,7 +42,7 @@ if(!S.session||S.role!=='courier')return;
 const {error}=await db.rpc('bfd_courier_start_shift');
 if(error){notice('No se pudo reactivar el turno: '+error.message,true);return;}
 startCourierHeartbeat();
-connectRealtime();
+connectRealtime(true);
 if(S.view==='home')void board($('#board'));
 }
 function startCourierBoardRefresh(){
@@ -81,7 +81,7 @@ if(eventType==='service_published'&&S.role==='courier'){S.view='home';load();}
 else if(S.role==='restaurant'&&['proposal_sent','proposal_accepted','proposal_rejected'].includes(eventType)){S.view='services';load();}
 else if(S.role==='courier'&&['proposal_accepted','proposal_rejected','delivery_assigned','delivery_completed'].includes(eventType)){S.view='services';load();}
 const serviceId=notification.data?.service_id;
-if(serviceId&&S.chatServiceId===serviceId)openChat(serviceId);
+if(serviceId&&S.chatServiceId===serviceId)void refreshChatMessages(serviceId);
 });
 await PushNotifications.addListener('pushNotificationActionPerformed',action=>{
 const data=action.notification?.data||{};
@@ -120,9 +120,69 @@ if(!Capacitor.isNativePlatform()&&'Notification' in window&&Notification.permiss
 try{new Notification(title,{body,icon:'./icons/icon-192.png'});}catch{}
 }
 }
-function connectRealtime(){
-if(S.realtime)db.removeChannel(S.realtime);
-S.realtime=db.channel('bfd-reparto-'+S.session.user.id)
+function scheduleRealtimeReconnect(){
+if(!S.session||S.realtimeRetryTimer)return;
+const delay=Math.min(30000,1000*Math.pow(2,Math.min(S.realtimeAttempts,5)));
+S.realtimeAttempts+=1;
+S.realtimeRetryTimer=window.setTimeout(()=>{
+S.realtimeRetryTimer=null;
+S.realtimeStatus='';
+void connectRealtime();
+},delay);
+}
+function appendChatMessage(message){
+const list=$('#chat-messages');
+if(!list||!message)return;
+const messageId=message.id?String(message.id):'';
+if(messageId&&list.querySelector('[data-message-id="'+CSS.escape(messageId)+'"]'))return;
+const wasNearBottom=list.scrollHeight-list.scrollTop-list.clientHeight<90;
+const restaurantMessage=S.role==='courier'?message.sender_user_id!==S.session.user.id:message.sender_user_id===S.session.user.id;
+const line=document.createElement('div');
+line.className='chat-line'+(restaurantMessage?' restaurant-line':'');
+if(messageId)line.dataset.messageId=messageId;
+if(restaurantMessage){
+const avatar=document.createElement('img');
+avatar.className='message-avatar';
+avatar.src=S.chatLogo||'./icons/icon-192.png';
+avatar.alt='Logo del restaurante';
+avatar.onerror=()=>{avatar.onerror=null;avatar.src='./icons/icon-192.png';};
+line.append(avatar);
+}
+const bubble=document.createElement('p');
+bubble.className='chat-message';
+bubble.textContent=String(message.body||'');
+const time=document.createElement('small');
+time.textContent=new Date(message.created_at||Date.now()).toLocaleString('es-MX');
+bubble.append(time);
+line.append(bubble);
+list.append(line);
+if(wasNearBottom)list.scrollTop=list.scrollHeight;
+}
+async function refreshChatMessages(serviceId){
+if(S.chatServiceId!==serviceId)return;
+const {data,error}=await db.from('bfd_delivery_messages').select('id,sender_user_id,body,message_type,created_at').eq('service_id',serviceId).order('created_at');
+if(error){notice('No se pudieron actualizar los mensajes: '+error.message,true);return;}
+if(S.chatServiceId!==serviceId)return;
+const list=$('#chat-messages');
+if(!list)return;
+const wasNearBottom=list.scrollHeight-list.scrollTop-list.clientHeight<90;
+list.replaceChildren();
+(data||[]).forEach(appendChatMessage);
+if(wasNearBottom)list.scrollTop=list.scrollHeight;
+}
+function connectRealtime(force=false){
+if(!S.session)return;
+if(S.realtimeRetryTimer){clearTimeout(S.realtimeRetryTimer);S.realtimeRetryTimer=null;}
+if(!force&&(S.realtimeStatus==='SUBSCRIBED'||S.realtimeStatus==='CONNECTING'))return;
+if(S.realtime){
+const previous=S.realtime;
+S.realtime=null;
+void db.removeChannel(previous);
+}
+S.realtimeStatus='CONNECTING';
+const channel=db.channel('bfd-reparto-'+S.session.user.id);
+S.realtime=channel;
+channel
 .on('postgres_changes',{event:'*',schema:'public',table:'bfd_delivery_proposals'},payload=>{
 const row=payload.new||payload.old||{};
 if(S.role==='restaurant'&&S.member){
@@ -153,12 +213,23 @@ const row=payload.new||{};
 if(row.sender_user_id!==S.session.user.id&&(S.role==='restaurant'||S.role==='courier')){
 notice('Nuevo mensaje en el servicio.');
 browserNotice('Nuevo mensaje de reparto','Tienes un mensaje nuevo.');
-if(row.service_id===S.chatServiceId)openChat(row.service_id);
+if(row.service_id===S.chatServiceId)appendChatMessage(row);
 }
 })
 .subscribe(status=>{
-if(status==='SUBSCRIBED')notice('Conexión en vivo activa.');
-if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')notice('Se perdió la conexión en vivo. Revisa tu conexión.',true);
+if(S.realtime!==channel)return;
+S.realtimeStatus=status;
+if(status==='SUBSCRIBED'){
+S.realtimeAttempts=0;
+notice('Conexión en vivo activa.');
+}
+if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){
+S.realtime=null;
+S.realtimeStatus='';
+notice('Conexión en vivo interrumpida. Reconectando automáticamente…',true);
+void db.removeChannel(channel);
+scheduleRealtimeReconnect();
+}
 });
 }
 function frame(body){
@@ -263,6 +334,7 @@ S.role==='restaurant'?db.from('bfd_delivery_proposals').select('courier_name,cou
 if(error||identityError||courierError){notice((error||identityError||courierError).message,true);return;}
 const identity=identityData?.[0]||{};
 const logo=identity.restaurant_logo_url||'./icons/icon-192.png';
+S.chatLogo=logo;
 const restaurantName=identity.restaurant_name||'Restaurante';
 const courierName=courierData?.bfd_couriers?.full_name||courierData?.courier_name||'Repartidor asignado';
 const p=$('#panel');
@@ -274,21 +346,34 @@ p.innerHTML=`<section class="panel">
 </div>
 <div id="chat-messages">${(data||[]).map(m=>{
 const restaurantMessage=S.role==='courier'?m.sender_user_id!==S.session.user.id:m.sender_user_id===S.session.user.id;
-return `<div class="chat-line ${restaurantMessage?'restaurant-line':''}">${restaurantMessage?`<img class="message-avatar" src="${esc(logo)}" alt="Logo del restaurante" onerror="this.onerror=null;this.src='./icons/icon-192.png'">`:''}<p class="chat-message">${esc(m.body)}<small>${new Date(m.created_at).toLocaleString('es-MX')}</small></p></div>`;
+return `<div class="chat-line ${restaurantMessage?'restaurant-line':''}" data-message-id="${esc(m.id)}">${restaurantMessage?`<img class="message-avatar" src="${esc(logo)}" alt="Logo del restaurante" onerror="this.onerror=null;this.src='./icons/icon-192.png'">`:''}<p class="chat-message">${esc(m.body)}<small>${new Date(m.created_at).toLocaleString('es-MX')}</small></p></div>`;
 }).join('')}</div>
 <form id="chat-form" class="chat-form"><input name="body" maxlength="2000" placeholder="Escribe un mensaje…" required><button class="primary">Enviar</button></form>
 </section>`;
 $('#back-chat').onclick=()=>{S.chatServiceId=null;S.view=S.chatReturnView||'services';S.chatReturnView=null;load();};
 $('#chat-form').onsubmit=async e=>{
 e.preventDefault();
-const body=new FormData(e.currentTarget).get('body');
+const form=e.currentTarget;
+const input=form.elements.namedItem('body');
+const button=form.querySelector('button[type="submit"]')||form.querySelector('button');
+const body=String(input?.value||'').trim();
+if(!body)return;
+if(button)button.disabled=true;
+try{
 const {error}=await db.from('bfd_delivery_messages').insert({service_id:id,sender_user_id:S.session.user.id,body});
-if(error){notice(error.message,true);return;}
-sendPush('chat_message',id);
-await openChat(id);
+if(error)throw error;
+appendChatMessage({id:'local-'+Date.now(),sender_user_id:S.session.user.id,body,created_at:new Date().toISOString()});
+input.value='';
+input.focus();
+void sendPush('chat_message',id);
+}catch(error){
+notice('No se pudo enviar el mensaje: '+(error?.message||'Error inesperado'),true);
+}finally{
+if(button)button.disabled=false;
+}
 };
 }
-async function logout(){clearInterval(S.timer);clearInterval(S.boardTimer);clearInterval(S.proposalTimer);if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.chatServiceId=null;S.chatReturnView=null;if(S.pushToken){await db.rpc('bfd_unregister_notification_token',{p_token:S.pushToken});S.pushToken=null;}if(Capacitor.isNativePlatform()&&FCM_ENABLED)await PushNotifications.removeAllListeners();if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;S.role='';S.member=null;S.courier=null;login();}
+async function logout(){clearInterval(S.timer);clearInterval(S.boardTimer);clearInterval(S.proposalTimer);if(S.realtimeRetryTimer){clearTimeout(S.realtimeRetryTimer);S.realtimeRetryTimer=null;}if(S.realtime)await db.removeChannel(S.realtime);S.realtime=null;S.realtimeStatus='';S.realtimeAttempts=0;S.chatServiceId=null;S.chatReturnView=null;S.chatLogo='';if(S.pushToken){await db.rpc('bfd_unregister_notification_token',{p_token:S.pushToken});S.pushToken=null;}if(Capacitor.isNativePlatform()&&FCM_ENABLED)await PushNotifications.removeAllListeners();if(S.role==='courier')await db.rpc('bfd_courier_end_shift');await db.auth.signOut();S.session=null;S.role='';S.member=null;S.courier=null;login();}
 function handleAndroidBack(){
 if(!S.session){void NativeApp.minimizeApp();return;}
 if(S.chatServiceId){S.chatServiceId=null;S.view=S.chatReturnView||'services';S.chatReturnView=null;void load();return;}
@@ -296,8 +381,8 @@ if(S.view!=='home'){S.view='home';void load();return;}
 void NativeApp.minimizeApp();
 }
 if(Capacitor.isNativePlatform())NativeApp.addListener('backButton',handleAndroidBack).catch(error=>console.warn('Android back handler:',error));
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime();load();}});
-if(Capacitor.isNativePlatform())NativeApp.addListener('appStateChange',({isActive})=>{if(isActive&&S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime();void load();}}).catch(error=>console.warn('App state listener:',error));
-window.addEventListener('online',()=>{if(S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime();load();}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime(true);load();}});
+if(Capacitor.isNativePlatform())NativeApp.addListener('appStateChange',({isActive})=>{if(isActive&&S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime(true);void load();}}).catch(error=>console.warn('App state listener:',error));
+window.addEventListener('online',()=>{if(S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime(true);load();}});
 async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session},error}=await db.auth.getSession();if(error)throw error;if(!session){login();return;}await identify(session);}
 boot().catch(e=>{login();$('#error').textContent=e.message;});
