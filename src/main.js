@@ -135,6 +135,7 @@ const list=$('#chat-messages');
 if(!list||!message)return;
 const messageId=message.id?String(message.id):'';
 if(messageId&&list.querySelector('[data-message-id="'+CSS.escape(messageId)+'"]'))return;
+if(message.sender_user_id===S.session?.user?.id){const pending=[...list.querySelectorAll('.chat-line')].some(node=>node.dataset.messageId?.startsWith('local-')&&node.textContent.includes(String(message.body||'')));if(pending)return;}
 const wasNearBottom=list.scrollHeight-list.scrollTop-list.clientHeight<90;
 const restaurantMessage=S.role==='courier'?message.sender_user_id!==S.session.user.id:message.sender_user_id===S.session.user.id;
 const line=document.createElement('div');
