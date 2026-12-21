@@ -118,7 +118,7 @@ Deno.serve(async (req) => {
       if (!service || service.requested_by !== uid || !(await isMember())) return json({ error: "No autorizado" }, 403);
       const q = await admin.from("bfd_couriers").select("auth_user_id")
         .eq("availability_status", "available").not("auth_user_id", "is", null)
-        .gt("last_seen_at", new Date(Date.now() - 90000).toISOString());
+        ;
       recipients = (q.data || []).map((x: any) => x.auth_user_id);
       title = "Nuevo servicio disponible";
       body = "Hay un nuevo reparto esperando propuestas.";
