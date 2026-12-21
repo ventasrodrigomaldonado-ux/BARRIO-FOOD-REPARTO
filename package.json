@@ -10,6 +10,8 @@
   "dependencies": {
     "@capacitor/android": "^7.4.3",
     "@capacitor/core": "^7.4.3",
+    "@capacitor/app": "^7.0.2",
+    "@capacitor/preferences": "^7.0.2",
     "@supabase/supabase-js": "2.89.0",
     "@capacitor/push-notifications": "^7.0.2"
   },
