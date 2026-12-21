@@ -103,7 +103,7 @@ const {data,error}=await db.functions.invoke('bfd-send-push',{body:{event_type,s
 if(error)throw error;
 if(data?.error)throw new Error(data.error);
 if(data?.failed>0)notice('Aviso: '+data.sent+' notificación(es) enviadas y '+data.failed+' fallidas.',true);
-if(data?.sent===0&&data?.reason==='No hay destinatarios activos')notice('Servicio publicado. No hay repartidores disponibles en este momento.');
+if(data?.sent===0&&data?.reason==='No hay destinatarios activos')notice('Servicio publicado. No hay cuentas de repartidor registradas para recibir avisos.',true);
 return data;
 }catch(error){
 const retryable=error?.name==='FunctionsFetchError'||/Failed to send a request to the Edge Function/i.test(error?.message||'');
