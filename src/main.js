@@ -201,19 +201,21 @@ async function courierAssigned(p){const {data,error}=await db.from('bfd_delivery
 async function finishDelivery(id){if(!confirm('¿Confirmas que la entrega fue completada?'))return;const {error}=await db.rpc('bfd_complete_delivery',{p_service_id:id,p_notes:'Entrega confirmada desde Barrio Food Reparto'});if(error){notice(error.message,true);return;}notice('Entrega registrada.');sendPush('delivery_completed',id);load();}
 async function openChat(id){
 S.chatServiceId=id;
-const [{data,error},{data:identityData,error:identityError}]=await Promise.all([
+const [{data,error},{data:identityData,error:identityError},{data:courierData,error:courierError}]=await Promise.all([
 db.from('bfd_delivery_messages').select('id,sender_user_id,body,message_type,created_at').eq('service_id',id).order('created_at'),
-db.rpc('bfd_delivery_service_identity',{p_service_id:id})
+db.rpc('bfd_delivery_service_identity',{p_service_id:id}),
+S.role==='restaurant'?db.from('bfd_delivery_proposals').select('courier_name').eq('service_id',id).eq('status','accepted').maybeSingle():Promise.resolve({data:null,error:null})
 ]);
-if(error||identityError){notice((error||identityError).message,true);return;}
+if(error||identityError||courierError){notice((error||identityError||courierError).message,true);return;}
 const identity=identityData?.[0]||{};
 const logo=identity.restaurant_logo_url||'./icons/icon-192.png';
 const restaurantName=identity.restaurant_name||'Restaurante';
+const courierName=courierData?.courier_name||'Repartidor asignado';
 const p=$('#panel');
 p.innerHTML=`<section class="panel">
 <div class="chat-restaurant">
 <img src="${esc(logo)}" alt="Logo de ${esc(restaurantName)}" onerror="this.onerror=null;this.src='./icons/icon-192.png'">
-<div><b>${esc(restaurantName)}</b><small>Restaurante asociado a este servicio</small></div>
+<div><b>${esc(S.role==='restaurant'?courierName:restaurantName)}</b><small>${S.role==='restaurant'?'Repartidor asignado a este servicio':'Restaurante asociado a este servicio'}</small></div>
 <button class="secondary" id="back-chat">Volver</button>
 </div>
 <div id="chat-messages">${(data||[]).map(m=>{
