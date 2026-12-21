@@ -85,3 +85,33 @@
 /* Contraseñas visibles permanentemente: sin botón de ocultar */
 .password-wrap{display:block;width:100%;min-width:0}
 .password-wrap input{display:block;width:100%;min-width:0;padding-right:10px}
+
+
+/* Ajustes móviles: evitar zoom automático y conservar el área de escritura */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+@media (max-width: 900px) {
+  .restaurant-shell input,
+  .restaurant-shell textarea,
+  .chat-form input,
+  .form input,
+  .form textarea,
+  .proposal input,
+  .login-card input {
+    font-size: 16px;
+  }
+  .chat-form input {
+    min-height: 46px;
+    line-height: 1.35;
+    touch-action: manipulation;
+  }
+  .chat-form {
+    align-items: stretch;
+  }
+  .chat-form button {
+    flex: 0 0 auto;
+    min-height: 46px;
+  }
+}
