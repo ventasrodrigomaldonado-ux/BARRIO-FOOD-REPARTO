@@ -115,3 +115,86 @@ html {
     min-height: 46px;
   }
 }
+
+
+/* Solicitud pública para clientes: entrada libre y formulario claro */
+.public-request-card {
+  width: min(560px, calc(100vw - 28px));
+  max-width: 560px;
+  padding: 28px;
+}
+.public-request-card > img {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+}
+.public-request-card h1 {
+  margin: 5px 0 9px;
+  color: #123c2c;
+  font-size: clamp(25px, 5vw, 34px);
+  line-height: 1.15;
+}
+.public-request-card > p {
+  color: #63766a;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.public-request-card .form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+  margin-top: 20px;
+}
+.public-request-card .form label {
+  display: grid;
+  gap: 7px;
+  color: #294b39;
+  font-size: 11px;
+  font-weight: 800;
+}
+.public-request-card .form input,
+.public-request-card .form textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 12px;
+  border: 1px solid #d5e2d7;
+  border-radius: 9px;
+  background: #fbfdfb;
+  color: #183a2b;
+  font: inherit;
+  font-size: 14px;
+}
+.public-request-card .form textarea {
+  min-height: 82px;
+  resize: vertical;
+}
+.public-request-card .form .wide {
+  grid-column: 1 / -1;
+}
+.public-request-card .form button {
+  min-height: 48px;
+}
+.public-request-card > .wide {
+  width: 100%;
+  margin-top: 12px;
+}
+.public-folio {
+  padding: 14px;
+  border: 1px dashed #9cce8d;
+  border-radius: 10px;
+  background: #f1faed;
+  color: #176a32;
+  text-align: center;
+  letter-spacing: .08em;
+}
+@media (max-width: 560px) {
+  .public-request-card {
+    padding: 21px 17px;
+  }
+  .public-request-card .form {
+    grid-template-columns: 1fr;
+  }
+  .public-request-card .form .wide {
+    grid-column: auto;
+  }
+}
