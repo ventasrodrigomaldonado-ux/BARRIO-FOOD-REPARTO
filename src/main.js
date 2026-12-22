@@ -28,6 +28,68 @@ $('#back-login').onclick=()=>{$('#register-form').style.display='none';$('#login
 $('#login-form').onsubmit=async e=>{e.preventDefault();if(!Capacitor.isNativePlatform()&&'Notification' in window&&Notification.permission==='default'){try{await Notification.requestPermission();}catch{}}const f=new FormData(e.currentTarget);const email=String(f.get('email')||'').trim().toLowerCase();const passwordValue=String(f.get('password')||'');const error=$('#error');error.textContent='';submit.disabled=true;submit.textContent='Verificando…';try{const {data,error:authError}=await db.auth.signInWithPassword({email,password:passwordValue});if(authError)throw authError;await identify(data.session);}catch(x){error.textContent=x.message==='Invalid login credentials'?'Correo o contraseña no coinciden. Verifica el correo utilizado o restablece la contraseña.':x.message;}finally{if($('#login-submit')){submit.disabled=false;submit.textContent='Iniciar sesión';}}};
 $('#register-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const full_name=String(f.get('full_name')||'').trim();const phone=String(f.get('phone')||'').trim();const private_address=String(f.get('private_address')||'').trim();const email=String(f.get('email')||'').trim().toLowerCase();const passwordValue=String(f.get('password')||'');const confirm=String(f.get('password_confirm')||'');const error=$('#register-error'),button=$('#register-submit');error.textContent='';if(full_name.length<3||phone.length<8||private_address.length<8){error.textContent='Completa nombre, teléfono y domicilio correctamente.';return;}if(passwordValue.length<8||passwordValue!==confirm){error.textContent='La contraseña debe tener al menos 8 caracteres y coincidir en ambos campos.';return;}button.disabled=true;button.textContent='Guardando registro…';try{const {data,error:authError}=await db.auth.signUp({email,password:passwordValue,options:{emailRedirectTo:COURIER_EMAIL_REDIRECT,data:{account_type:'courier',full_name,phone,private_address}}});if(authError)throw authError;if(data.session){const {error:profileError}=await db.from('bfd_couriers').upsert({auth_user_id:data.user.id,full_name,phone,email,private_address,availability_status:'unavailable'},{onConflict:'auth_user_id'});if(profileError)throw profileError;await identify(data.session);}else{error.classList.remove('bad');error.textContent='Cuenta creada. Confirma tu correo y después inicia sesión; tus datos se guardarán automáticamente en tu ficha.';$('#register-form').reset();}}catch(x){error.textContent=x.message||'No se pudo completar el registro.';}finally{button.disabled=false;button.textContent='Crear mi registro';}};
 }
+
+function publicLanding(){
+app.innerHTML=`<main class="login"><section class="login-card public-request-card">
+<img src="./icons/icon-512.png" alt="Barrio Food Reparto">
+<p class="eyebrow">SERVICIO DE REPARTO</p>
+<h1>Solicita un repartidor</h1>
+<p>Entra sin contraseña. Déjanos tus datos para localizarte y publicar tu solicitud.</p>
+<form id="public-request-form" class="form">
+<label>Nombre completo<input name="customer_name" autocomplete="name" maxlength="100" required placeholder="Tu nombre"></label>
+<label>Teléfono de contacto<input name="customer_phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required placeholder="10 dígitos con lada"></label>
+<label class="wide">Dirección de entrega<input name="destination" autocomplete="street-address" maxlength="240" required placeholder="Calle, número, colonia y referencias"></label>
+<label class="wide">Zona o colonia<input name="zone" maxlength="120" placeholder="Ej. Versalles, Centro, Las Juntas"></label>
+<label class="wide">Indicaciones adicionales<textarea name="details" maxlength="1000" placeholder="Referencias, acceso o qué necesitas transportar"></textarea></label>
+<label>Pago sugerido (MXN)<input name="amount" type="number" min="0" max="5000" step="1" value="60" required></label>
+<button id="public-request-submit" class="primary wide">Enviar solicitud</button>
+<p id="public-request-error" class="error wide" role="alert"></p>
+</form>
+<p class="muted">Tus datos se usan para gestionar esta solicitud y coordinar el servicio.</p>
+<button id="courier-login-link" class="secondary wide" type="button">Acceso para repartidores y restaurantes</button>
+</section></main>`;
+$('#courier-login-link').onclick=login;
+$('#public-request-form').onsubmit=submitPublicRequest;
+}
+async function submitPublicRequest(e){
+e.preventDefault();
+const form=e.currentTarget;
+const values=new FormData(form);
+const button=$('#public-request-submit');
+const error=$('#public-request-error');
+const payload={
+p_customer_name:String(values.get('customer_name')||'').trim(),
+p_customer_phone:String(values.get('customer_phone')||'').trim(),
+p_destination:String(values.get('destination')||'').trim(),
+p_zone:String(values.get('zone')||'').trim(),
+p_details:String(values.get('details')||'').trim(),
+p_offered_amount:Number(values.get('amount')||60)
+};
+error.textContent='';
+button.disabled=true;
+button.textContent='Enviando solicitud…';
+try{
+const {data,error:requestError}=await db.rpc('bfd_create_public_delivery_request',payload);
+if(requestError)throw requestError;
+const result=Array.isArray(data)?data[0]:data;
+if(!result?.folio)throw new Error('No se recibió la confirmación del servicio.');
+app.innerHTML=`<main class="login"><section class="login-card public-request-card">
+<img src="./icons/icon-512.png" alt="Barrio Food Reparto">
+<p class="eyebrow">SOLICITUD RECIBIDA</p>
+<h1>¡Listo! Estamos buscando repartidor.</h1>
+<p>Guarda este folio para identificar tu solicitud:</p>
+<h2 class="public-folio">${esc(result.folio)}</h2>
+<p>Un repartidor podrá revisar el servicio y enviar una propuesta. Mantén disponible tu teléfono.</p>
+<button id="new-public-request" class="primary wide">Solicitar otro servicio</button>
+</section></main>`;
+$('#new-public-request').onclick=publicLanding;
+}catch(errorValue){
+error.textContent=errorValue?.message||'No se pudo enviar la solicitud. Intenta de nuevo.';
+button.disabled=false;
+button.textContent='Enviar solicitud';
+}
+}
+
 function startCourierHeartbeat(){
 clearInterval(S.timer);
 const pulse=async()=>{
@@ -385,5 +447,5 @@ if(Capacitor.isNativePlatform())NativeApp.addListener('backButton',handleAndroid
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime(true);load();}});
 if(Capacitor.isNativePlatform())NativeApp.addListener('appStateChange',({isActive})=>{if(isActive&&S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime(true);void load();}}).catch(error=>console.warn('App state listener:',error));
 window.addEventListener('online',()=>{if(S.session){if(S.role==='courier')void resumeCourierSession();else connectRealtime(true);load();}});
-async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session},error}=await db.auth.getSession();if(error)throw error;if(!session){login();return;}await identify(session);}
+async function boot(){if(!SUPABASE_URL||!SUPABASE_ANON_KEY){login();$('#error').textContent='Falta configurar Supabase.';return;}const {data:{session},error}=await db.auth.getSession();if(error)throw error;if(!session){publicLanding();return;}await identify(session);}
 boot().catch(e=>{login();$('#error').textContent=e.message;});
