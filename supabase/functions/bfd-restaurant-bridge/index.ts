@@ -224,7 +224,7 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, messages: messages || [], integration_user_id: actorId, service_status: service.status });
       }
 
-      if (service.status !== "assigned") return fail("El chat se habilita cuando el repartidor queda asignado. El historial sigue disponible.", 409);
+      if (!["assigned", "picked_up", "in_transit"].includes(service.status)) return fail("El chat permite enviar mensajes mientras la entrega está activa. El historial permanece disponible al finalizar.", 409);
       const body = clean(input.body, 2000);
       if (!body) return fail("Escribe un mensaje antes de enviarlo.");
       const { data: message, error } = await admin.from("bfd_delivery_messages").insert({
